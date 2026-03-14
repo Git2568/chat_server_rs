@@ -1,0 +1,14 @@
+{
+  "op": "message_created",
+  "seq": 2,
+  "data": {
+    "channel_id": "ch-1",
+    "message": {
+      "id": "msg-1",
+      "channel_id": "ch-1",
+      "author_id": 42,
+      "content": "hello world",
+      "seq": 2
+    }
+  }
+}

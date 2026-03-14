@@ -1,0 +1,1615 @@
+Rust Discord-like 聊天服务器
+MVP 架构设计文档 v1
+1 系统目标
+
+实现一个 Discord 类聊天室服务器 MVP：
+
+功能范围：
+
+用户登录
+
+WebSocket 长连接
+
+文本聊天
+
+频道历史消息
+
+未读状态
+
+自动重连
+
+多频道聊天
+
+客户端：
+
+Qt (QWebSocket)
+
+服务器：
+
+Rust + Tokio
+
+WebSocket
+
+PostgreSQL
+
+未来扩展：
+
+message edit/delete
+
+presence
+
+typing
+
+resume session
+
+attachments
+
+multi node gateway
+
+2 系统总体架构
+          +-------------+
+          | Qt Client   |
+          | QWebSocket  |
+          +------+------+
+                 |
+                 |
+            WebSocket
+                 |
+        +--------v--------+
+        |   Gateway WS    |
+        | connection mgr  |
+        +--------+--------+
+                 |
+                 |
+          Packet Router
+                 |
+     +-----------+-----------+
+     |                       |
++----v----+             +----v----+
+| Service |             | Service |
+| Message |             | Channel |
++----+----+             +----+----+
+     |                       |
+     |                       |
+     +-----------+-----------+
+                 |
+          +------v------+
+          | Repository  |
+          | PostgreSQL  |
+          +-------------+
+
+职责：
+
+层	职责
+Gateway	WebSocket连接管理
+Router	协议解析
+Service	业务逻辑
+Repository	数据库访问
+3 服务端目录结构
+
+建议结构：
+
+server/
+├─ Cargo.toml
+├─ src/
+│
+├─ main.rs
+│
+├─ config/
+│   └─ config.rs
+│
+├─ gateway/
+│   ├─ mod.rs
+│   ├─ ws_server.rs
+│   ├─ connection.rs
+│   ├─ session_manager.rs
+│   └─ router.rs
+│
+├─ protocol/
+│   ├─ mod.rs
+│   ├─ packet.rs
+│   ├─ opcodes.rs
+│   ├─ request.rs
+│   ├─ response.rs
+│   └─ events.rs
+│
+├─ service/
+│   ├─ mod.rs
+│   ├─ auth_service.rs
+│   ├─ channel_service.rs
+│   ├─ message_service.rs
+│   └─ read_service.rs
+│
+├─ repository/
+│   ├─ mod.rs
+│   ├─ user_repo.rs
+│   ├─ channel_repo.rs
+│   ├─ message_repo.rs
+│   └─ read_repo.rs
+│
+├─ models/
+│   ├─ user.rs
+│   ├─ channel.rs
+│   ├─ message.rs
+│   └─ read_cursor.rs
+│
+├─ db/
+│   ├─ mod.rs
+│   └─ postgres.rs
+│
+└─ util/
+    ├─ id.rs
+    └─ time.rs
+
+原则：
+
+gateway 不做业务逻辑
+
+service 做权限和业务
+
+repo 只做数据库
+
+4 WebSocket 协议设计
+Packet Envelope
+
+所有消息统一结构：
+
+{
+  "op": "event",
+  "event": "message_created",
+  "req_id": "uuid",
+  "seq": 123,
+  "data": {}
+}
+
+字段：
+
+字段	说明
+op	操作类型
+event	事件名称
+req_id	请求ID
+seq	消息序号
+data	数据
+5 Opcode 定义
+
+客户端 → 服务端
+
+op	说明
+identify	登录
+heartbeat	心跳
+request	请求
+
+服务端 → 客户端
+
+op	说明
+hello	连接建立
+ready	登录成功
+event	服务器事件
+response	请求响应
+error	错误
+heartbeat_ack	心跳回应
+6 握手流程
+
+连接建立：
+
+Client -> WS Connect
+Server -> HELLO
+Client -> IDENTIFY
+Server -> READY
+
+HELLO
+
+{
+  "op": "hello",
+  "data": {
+    "heartbeat_interval": 30000
+  }
+}
+
+IDENTIFY
+
+{
+  "op": "identify",
+  "data": {
+    "token": "jwt"
+  }
+}
+
+READY
+
+{
+  "op": "ready",
+  "data": {
+    "user_id": 1001
+  }
+}
+7 Request 模型
+
+请求统一：
+
+op: request
+event: action
+
+例如发送消息：
+
+request/send_message
+SendMessage
+
+请求：
+
+{
+  "op": "request",
+  "event": "send_message",
+  "req_id": "uuid",
+  "data": {
+    "channel_id": 10,
+    "content": "hello",
+    "client_msg_id": "uuid"
+  }
+}
+
+响应：
+
+{
+  "op": "response",
+  "req_id": "uuid",
+  "data": {
+    "message_id": 9001
+  }
+}
+
+服务器广播：
+
+{
+  "op": "event",
+  "event": "message_created",
+  "data": {
+    "message_id": 9001,
+    "channel_id": 10,
+    "author_id": 1001,
+    "content": "hello",
+    "seq": 55
+  }
+}
+FetchHistory
+{
+  "op": "request",
+  "event": "fetch_history",
+  "data": {
+    "channel_id": 10,
+    "before": 55,
+    "limit": 50
+  }
+}
+MarkRead
+{
+  "op": "request",
+  "event": "mark_read",
+  "data": {
+    "channel_id": 10,
+    "seq": 55
+  }
+}
+8 Event 类型
+
+服务端事件：
+
+event	说明
+message_created	新消息
+read_updated	已读更新
+
+未来扩展：
+
+event	说明
+message_updated	
+message_deleted	
+typing_start	
+presence_update	
+9 数据库设计
+
+ID统一：
+
+bigint
+snowflake
+users
+create table users(
+  id bigint primary key,
+  username varchar(32),
+  created_at timestamptz
+);
+guilds
+create table guilds(
+  id bigint primary key,
+  name text
+);
+guild_members
+create table guild_members(
+  guild_id bigint,
+  user_id bigint,
+  primary key(guild_id,user_id)
+);
+channels
+create table channels(
+  id bigint primary key,
+  guild_id bigint,
+  name text,
+  type smallint,
+  created_at timestamptz
+);
+
+type：
+
+值	含义
+0	guild text
+1	dm
+2	group dm
+channel_members
+
+仅用于 DM 或 私密频道
+
+create table channel_members(
+  channel_id bigint,
+  user_id bigint,
+  primary key(channel_id,user_id)
+);
+messages
+create table messages(
+  id bigint primary key,
+  channel_id bigint not null,
+  author_id bigint not null,
+  content text,
+  seq_in_channel bigint not null,
+  created_at timestamptz,
+  deleted_at timestamptz
+);
+
+索引：
+
+create index idx_msg_channel_seq
+on messages(channel_id, seq_in_channel desc);
+read_cursors
+create table read_cursors(
+  user_id bigint,
+  channel_id bigint,
+  last_read_seq bigint,
+  primary key(user_id,channel_id)
+);
+sessions
+create table sessions(
+  session_id uuid primary key,
+  user_id bigint,
+  created_at timestamptz
+);
+10 消息顺序模型
+
+使用 频道顺序号
+
+seq_in_channel
+
+生成方式：
+
+SELECT max(seq)+1
+FROM messages
+WHERE channel_id=?
+FOR UPDATE
+
+作用：
+
+消息排序
+
+历史分页
+
+未读计算
+
+11 未读计算
+unread = channel_latest_seq - last_read_seq
+
+last_read_seq 存储在：
+
+read_cursors
+12 断线恢复策略（MVP）
+
+不做复杂事件回放。
+
+流程：
+
+WS disconnect
+client reconnect
+identify again
+fetch_history
+
+客户端负责：
+
+去重消息
+
+重新同步
+
+13 Qt 客户端架构
+client/
+├─ net/
+│  ├─ ChatSocketClient
+│
+├─ protocol/
+│  ├─ Packet
+│
+├─ store/
+│  ├─ MessageStore
+│
+├─ model/
+│  ├─ MessageListModel
+│
+├─ viewmodel/
+│  ├─ ChatViewModel
+│
+└─ ui/
+   ├─ ChatWindow
+ChatSocketClient
+
+职责：
+
+WebSocket连接
+
+心跳
+
+自动重连
+
+发送Packet
+
+状态机：
+
+Disconnected
+Connecting
+WaitingHello
+Identifying
+Ready
+Reconnecting
+MessageStore
+
+维护缓存：
+
+channel_id -> message list
+MessageListModel
+
+Qt Model：
+
+QAbstractListModel
+
+绑定：
+
+ListView
+14 客户端消息发送
+
+客户端发送：
+
+client_msg_id
+
+用于去重。
+
+如果服务器收到重复：
+
+直接返回已有 message_id。
+
+15 MVP 不包含功能
+
+暂不实现：
+
+resume session
+
+typing
+
+presence
+
+attachments
+
+message edit
+
+message delete
+
+分布式 gateway
+
+Kafka / NATS
+
+这些属于 第二阶段。
+
+16 第二阶段扩展
+
+未来扩展：
+
+Resume Session
+
+增加：
+
+event_outbox
+delivery_seq
+ack
+resume
+Presence
+
+Redis
+
+Typing
+
+Ephemeral Event
+
+Attachments
+
+对象存储
+
+17 技术栈
+
+服务端：
+
+Rust
+Tokio
+Axum
+tokio-tungstenite
+sqlx
+PostgreSQL
+
+客户端：
+
+Qt
+QWebSocket
+QAbstractListModel
+总结
+
+这个版本设计目标是：
+
+简单 + 稳定 + 可扩展
+
+关键思想：
+
+统一协议 envelope
+
+统一 bigint id
+
+使用 channel seq
+
+不做复杂 resume
+
+service 层负责权限
+
+复杂系统（事件回放 / 分布式）留到第二阶段。
+
+
+核心部分：
+
+1. Rust Gateway Actor 架构
+
+1.1 目标
+
+Gateway 层只做四件事：
+
+管理连接生命周期
+
+接收客户端 Packet
+
+路由到业务层
+
+把业务层返回的事件投递给目标连接
+
+不要让 Gateway 负责业务规则。
+
+1.2 推荐模型
+
+建议采用：
+
+Connection Actor + Gateway Hub + Service 层
+
+结构如下：
+
+WebSocket Connection
+    ↓
+Connection Actor
+    ↓
+Gateway Hub
+    ↓
+Service
+    ↓
+Repository / DB
+    ↓
+Gateway Hub Broadcast
+    ↓
+Target Connection Actors
+1.3 三类核心对象
+A. Connection Actor
+
+每个 WebSocket 连接一个 actor。
+
+职责：
+
+持有该连接的发送通道
+
+接收该连接客户端消息
+
+接收来自 Hub 的下行事件
+
+管理心跳、超时、关闭
+
+它是“单连接状态机”。
+
+建议字段：
+
+pub struct ConnectionActor {
+    pub conn_id: u64,
+    pub user_id: Option<i64>,
+    pub session_id: Option<String>,
+    pub state: ConnectionState,
+    pub outbound_tx: tokio::sync::mpsc::Sender<ServerPacket>,
+    pub hub_tx: tokio::sync::mpsc::Sender<HubCommand>,
+}
+B. Gateway Hub
+
+整个进程一个 Hub。
+
+职责：
+
+维护在线连接表
+
+维护 user_id -> conn_id 集合
+
+维护 channel_id -> 在线用户/连接 映射
+
+接受 Service 发来的投递请求
+
+执行广播、单播、踢线
+
+建议字段：
+
+use std::collections::{HashMap, HashSet};
+
+pub struct GatewayHub {
+    pub conns: HashMap<u64, ConnectionHandle>,
+    pub user_conns: HashMap<i64, HashSet<u64>>,
+}
+
+这里先不要维护 channel_id -> conn_id 常驻缓存，第一版可以在业务层拿到需要广播的用户集合，再让 Hub 去投递。这样更稳，逻辑也更清楚。
+
+C. Connection Handle
+
+Hub 不直接操作 socket，只保留发消息句柄。
+
+pub struct ConnectionHandle {
+    pub conn_id: u64,
+    pub user_id: Option<i64>,
+    pub tx: tokio::sync::mpsc::Sender<ServerPacket>,
+}
+1.4 为什么用 Actor，而不是到处 Mutex
+
+因为聊天室连接天然适合 actor：
+
+单连接是顺序事件流
+
+心跳、断线、重连本来就是状态机
+
+actor 天然减少共享可变状态
+
+不要写成：
+
+Arc<Mutex<WebSocketStream<_>>>
+
+这种设计后面几乎一定难维护。
+
+正确思路是：
+
+socket 读循环单独跑
+
+socket 写循环单独跑
+
+actor 通过 channel 给写循环喂包
+
+1.5 WebSocket 连接处理推荐流程
+
+每个连接建立后，拆成 3 个逻辑：
+
+1. 读循环
+
+从客户端收消息，解析 Packet，转成内部命令。
+
+2. 写循环
+
+从 outbound_rx 取 ServerPacket，序列化后发到 socket。
+
+3. 状态控制
+
+超时、关闭、心跳检测。
+
+伪结构：
+
+async fn handle_ws(socket: WebSocket, hub_tx: Sender<HubCommand>) {
+    let (ws_sink, ws_stream) = socket.split();
+
+    let (outbound_tx, outbound_rx) = mpsc::channel(256);
+
+    let conn_id = next_conn_id();
+
+    let actor = ConnectionActor::new(conn_id, outbound_tx.clone(), hub_tx.clone());
+
+    tokio::spawn(writer_loop(ws_sink, outbound_rx));
+    tokio::spawn(reader_loop(ws_stream, actor));
+}
+1.6 Hub 命令设计
+
+Hub 需要一个明确的内部命令协议，不要直接互相调用。
+
+例如：
+
+pub enum HubCommand {
+    Register {
+        conn_id: u64,
+        tx: tokio::sync::mpsc::Sender<ServerPacket>,
+    },
+    BindUser {
+        conn_id: u64,
+        user_id: i64,
+    },
+    Unregister {
+        conn_id: u64,
+    },
+    SendToConn {
+        conn_id: u64,
+        packet: ServerPacket,
+    },
+    SendToUser {
+        user_id: i64,
+        packet: ServerPacket,
+    },
+    BroadcastToUsers {
+        user_ids: Vec<i64>,
+        packet: ServerPacket,
+    },
+    KickUser {
+        user_id: i64,
+    },
+}
+
+这样 Gateway 行为会非常清晰。
+
+1.7 连接状态机
+
+这一层必须明确，不要靠“布尔值 + 猜”。
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionState {
+    Connected,
+    WaitingIdentify,
+    Ready,
+    Closing,
+    Closed,
+}
+
+第一版够用。
+第二版加 resume 时再扩：
+
+Resuming
+1.8 心跳设计
+
+建议简单方案：
+
+服务端连接建立后发 hello
+
+里面给 heartbeat_interval
+
+客户端定时发 heartbeat
+
+服务端记录 last_heartbeat_at
+
+超过 2~3 个周期没收到，关闭连接
+
+不要第一版就做太复杂的 ping/pong 业务协议和传输层混合。
+
+ConnectionActor 内建议维护：
+
+pub struct ConnectionRuntime {
+    pub last_heartbeat_at: std::time::Instant,
+}
+
+后台定期检查：
+
+if now.duration_since(last_heartbeat_at) > heartbeat_timeout {
+    // close
+}
+1.9 广播策略
+
+这里是聊天室最关键的点之一。
+
+不推荐
+
+MessageService 创建消息后，直接拿全局连接表遍历发。
+
+推荐
+
+MessageService 返回“应该投递给哪些 user_id 的什么事件”，由 Hub 执行。
+
+例如：
+
+pub struct FanoutEvent {
+    pub target_user_ids: Vec<i64>,
+    pub packet: ServerPacket,
+}
+
+Service 返回：
+
+Ok(FanoutEvent { ... })
+
+Hub 执行：
+
+HubCommand::BroadcastToUsers
+
+这样：
+
+Service 知道业务目标用户
+
+Hub 知道怎么找到在线连接
+
+两边职责清楚
+
+1.10 多端登录策略
+
+这里你最好一开始就定清楚。
+
+你有两种策略：
+
+策略 A：一个用户允许多连接
+
+比如桌面端 + 手机端同时在线。
+
+那 Hub 就维护：
+
+user_id -> HashSet<conn_id>
+
+广播时发给全部连接。
+
+策略 B：一个用户只允许一个连接
+
+新连接顶掉旧连接。
+
+第一版我建议：
+
+允许多连接。
+
+因为这更接近真实聊天软件，也更容易扩展。
+
+1.11 错误边界
+
+Gateway 层的错误只管这些：
+
+JSON 解析失败
+
+非法 op
+
+未 identify 就请求业务
+
+心跳超时
+
+连接关闭
+
+业务错误，比如：
+
+没权限发言
+
+频道不存在
+
+内容过长
+
+这些交给 Service 返回 error packet。
+
+1.12 推荐的内部调用方向
+
+必须保持单向：
+
+gateway -> service -> repository
+
+不要反向：
+
+repo 不要调 gateway
+
+service 不要持有 socket
+
+gateway 不要直接查复杂业务状态
+
+如果 service 需要通知 gateway，就返回 fanout 结果。
+
+1.13 一个比较干净的发送消息时序
+Client
+  -> request/send_message
+
+ConnectionActor
+  -> Router
+  -> MessageService::send_message(...)
+
+MessageService
+  -> 权限检查
+  -> 分配 message_id
+  -> 分配 seq_in_channel
+  -> 写 messages
+  -> 查目标成员 user_ids
+  -> 生成 response + event
+
+Gateway Hub
+  -> 发 response 给发送者连接
+  -> 发 event 给所有目标用户在线连接
+1.14 第一版最稳的并发原则
+
+你这个项目里，最值得守住的三条：
+
+原则 1
+
+连接状态只由 Connection Actor 修改
+
+原则 2
+
+全局在线连接表只由 Gateway Hub 修改
+
+原则 3
+
+消息持久化与频道顺序只由 MessageService + DB 保证
+
+只要守住这三条，后面就不会乱。
+
+2. MessageService 完整流程
+
+这部分是整个聊天室业务的核心。
+一个消息系统看起来简单，但并发 bug 特别多。
+
+你最需要先避免的坑有：
+
+重复发送
+
+seq 冲突
+
+越权发消息
+
+广播成功但数据库没写
+
+数据库写了但 response 没回
+
+多连接重复显示
+
+断线重试导致重复消息
+
+所以消息服务必须先把边界定清楚。
+
+2.1 MessageService 的职责
+
+MessageService 只做这些：
+
+校验用户是否可向该频道发消息
+
+做消息幂等
+
+分配 message_id
+
+分配频道顺序号 seq_in_channel
+
+写入数据库
+
+构造消息事件
+
+返回需要广播的目标用户
+
+不负责：
+
+直接写 socket
+
+管理连接
+
+UI 状态
+
+2.2 推荐接口
+pub struct SendMessageInput {
+    pub user_id: i64,
+    pub channel_id: i64,
+    pub content: String,
+    pub client_msg_id: String,
+}
+
+pub struct SendMessageOutput {
+    pub response_packet: ServerPacket,
+    pub fanout: FanoutEvent,
+}
+
+核心函数：
+
+pub async fn send_message(
+    &self,
+    input: SendMessageInput,
+) -> Result<SendMessageOutput, AppError>
+2.3 为什么必须有 client_msg_id
+
+这是聊天室里非常关键的一点。
+
+客户端可能因为这些原因重复发：
+
+用户点了两次发送
+
+网络抖动，客户端超时重试
+
+重连后补发 pending message
+
+服务端 response 丢了，但消息其实已经写库成功
+
+如果没有 client_msg_id，你就没法做幂等。
+
+2.4 幂等设计推荐
+
+建议新增一张表：
+
+create table message_dedup (
+  user_id bigint not null,
+  client_msg_id varchar(64) not null,
+  message_id bigint not null,
+  channel_id bigint not null,
+  created_at timestamptz not null default now(),
+  primary key(user_id, client_msg_id)
+);
+
+这样流程就是：
+
+收到 send_message
+
+先查 (user_id, client_msg_id) 是否存在
+
+如果存在，直接返回旧 message_id
+
+不存在才继续创建消息
+
+这个比只靠内存缓存稳得多。
+
+2.5 SendMessage 的完整事务流程
+
+这是推荐流程。
+
+第一步：参数校验
+
+检查：
+
+content 非空
+
+长度不超限
+
+channel_id 合法
+
+client_msg_id 合法
+
+第二步：权限检查
+
+检查用户是否属于该频道上下文。
+
+规则建议：
+
+guild text：用户必须是 guild member
+
+dm/group dm：用户必须在 channel_members
+
+第三步：幂等检查
+
+查 message_dedup。
+
+如果已存在：
+
+读取原消息
+
+直接构造 response 返回
+
+可以不再重复广播
+
+第四步：开启数据库事务
+
+下面几步必须在一个事务里。
+
+第五步：分配 message_id
+
+用 snowflake 生成。
+
+第六步：分配 seq_in_channel
+
+必须严格保证同频道内单调递增。
+
+第七步：写入 messages
+
+插入消息行。
+
+第八步：写入 dedup
+
+插入 (user_id, client_msg_id, message_id, channel_id)
+
+第九步：提交事务
+
+只有提交成功，消息才算存在。
+
+第十步：查询目标用户列表
+
+提交后查该频道成员 user_id 集合。
+
+第十一步：生成 response 和 event
+
+构造：
+
+给发送者的 response
+
+给所有成员的 message_created event
+
+2.6 seq_in_channel 的正确生成方式
+
+这里是一个重点。
+
+你前面已经用了：
+
+SELECT max(seq_in_channel) + 1
+
+这个思路可以作为概念说明，但实际生产里直接这么做容易有并发问题和性能问题。
+
+更推荐两种做法。
+
+方案 A：channel_sequences 表
+
+新增：
+
+create table channel_sequences (
+  channel_id bigint primary key,
+  next_seq bigint not null
+);
+
+事务内：
+
+update channel_sequences
+set next_seq = next_seq + 1
+where channel_id = $1
+returning next_seq - 1 as assigned_seq;
+
+这是第一版最稳的做法。
+
+优点：
+
+简单
+
+明确
+
+并发安全
+
+不需要扫 messages 表
+
+我更推荐你用这个。
+
+方案 B：Postgres advisory lock
+
+按 channel_id 加锁，再查 max(seq)+1。
+
+这个也可行，但实现上没有独立序列表清楚。
+
+所以第一版建议：
+
+用 channel_sequences 表。
+
+2.7 推荐消息表结构微调
+
+你的 messages 表建议补几个字段：
+
+create table messages(
+  id bigint primary key,
+  channel_id bigint not null,
+  author_id bigint not null,
+  content text not null,
+  seq_in_channel bigint not null,
+  client_msg_id varchar(64),
+  created_at timestamptz not null default now(),
+  edited_at timestamptz,
+  deleted_at timestamptz,
+  unique(channel_id, seq_in_channel)
+);
+
+这里 client_msg_id 可以不做唯一，因为真正幂等由 message_dedup 管。
+
+2.8 发送消息的时序图
+Client
+  -> send_message(req_id, channel_id, content, client_msg_id)
+
+Gateway
+  -> MessageService.send_message()
+
+MessageService
+  -> validate input
+  -> check permission
+  -> check dedup
+  -> begin tx
+  -> allocate message_id
+  -> allocate seq_in_channel
+  -> insert messages
+  -> insert message_dedup
+  -> commit
+
+MessageService
+  -> load recipient user_ids
+  -> build response
+  -> build message_created event
+
+Gateway Hub
+  -> response to sender connection
+  -> event to recipient users' connections
+2.9 关于“广播成功但客户端没收到”
+
+第一版不要试图彻底解决这个问题。
+因为那会把你带到 ack/replay/outbox 那条复杂路线。
+
+第一版只保证：
+
+写库成功 = 消息真实存在
+
+在线用户尽量实时收到
+
+断线后靠 fetch_history 补
+
+这已经是非常合理的 MVP 策略。
+
+2.10 FetchHistory 建议
+
+接口：
+
+pub struct FetchHistoryInput {
+    pub user_id: i64,
+    pub channel_id: i64,
+    pub before_seq: Option<i64>,
+    pub limit: i64,
+}
+
+规则：
+
+先做权限检查
+
+按 seq_in_channel desc 查
+
+返回时再反转为升序，方便客户端直接 append
+
+SQL 典型写法：
+
+select id, channel_id, author_id, content, seq_in_channel, created_at
+from messages
+where channel_id = $1
+  and deleted_at is null
+  and ($2::bigint is null or seq_in_channel < $2)
+order by seq_in_channel desc
+limit $3;
+
+拿到后 reverse。
+
+2.11 MarkRead 建议
+
+mark_read 的更新必须单调，不可回退：
+
+insert into read_cursors(user_id, channel_id, last_read_seq)
+values($1, $2, $3)
+on conflict(user_id, channel_id)
+do update set last_read_seq = greatest(read_cursors.last_read_seq, excluded.last_read_seq);
+
+这个细节很重要。
+否则多设备或乱序请求会把已读游标回滚。
+
+2.12 Service 层错误码建议
+
+建议统一错误码，不要直接回字符串。
+
+例如：
+
+pub enum ErrorCode {
+    InvalidInput,
+    Unauthorized,
+    Forbidden,
+    ChannelNotFound,
+    MessageTooLong,
+    InternalError,
+}
+
+客户端就会稳定很多。
+
+2.13 第一版最值得补的一张表
+
+除了 message_dedup，还有一张你很适合补：
+
+create table channel_sequences(
+  channel_id bigint primary key,
+  next_seq bigint not null
+);
+
+这张表会帮你避开很多 seq 并发问题。
+
+3. Snowflake ID 生成器设计与 Rust 实现
+
+你这个项目非常适合 Snowflake。
+因为聊天系统对 ID 的要求通常是：
+
+全局唯一
+
+趋势递增
+
+不依赖数据库自增
+
+可高并发本地生成
+
+最好按时间大体有序
+
+这正是 Snowflake 擅长的。
+
+3.1 为什么不用 UUID
+
+UUID 也能用，但对聊天室来说有几个缺点：
+
+排序局部性较差
+
+bigint 索引通常更省
+
+对频道历史和消息顺序场景不如整数直观
+
+你前面的设计已经偏 bigint，那继续走 Snowflake 很合理。
+
+3.2 经典 Snowflake 结构
+
+通常 64 位分布：
+
+1 bit   unused/sign
+41 bit  timestamp
+10 bit  machine/node id
+12 bit  sequence
+
+总计 63 位有效。
+
+含义：
+
+timestamp：毫秒时间戳
+
+node id：节点编号
+
+sequence：同一毫秒内自增序号
+
+3.3 对你的项目怎么分配
+
+建议：
+
+41 bit：毫秒时间戳
+
+10 bit：worker_id
+
+12 bit：sequence
+
+这意味着：
+
+一个 worker 每毫秒最多 4096 个 ID
+
+1024 个 worker 节点
+
+时间可用很多年
+
+对聊天系统第一版完全够用。
+
+3.4 Rust 结构设计
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const EPOCH_MILLIS: u64 = 1735689600000; // 2025-01-01 00:00:00 UTC
+const WORKER_ID_BITS: u64 = 10;
+const SEQUENCE_BITS: u64 = 12;
+
+const MAX_WORKER_ID: u64 = (1 << WORKER_ID_BITS) - 1;
+const MAX_SEQUENCE: u64 = (1 << SEQUENCE_BITS) - 1;
+
+const WORKER_ID_SHIFT: u64 = SEQUENCE_BITS;
+const TIMESTAMP_SHIFT: u64 = SEQUENCE_BITS + WORKER_ID_BITS;
+
+#[derive(Debug)]
+struct SnowflakeState {
+    last_ts: u64,
+    sequence: u64,
+}
+
+pub struct SnowflakeGenerator {
+    worker_id: u64,
+    state: Mutex<SnowflakeState>,
+}
+3.5 初始化
+impl SnowflakeGenerator {
+    pub fn new(worker_id: u64) -> Self {
+        assert!(worker_id <= MAX_WORKER_ID, "worker_id out of range");
+
+        Self {
+            worker_id,
+            state: Mutex::new(SnowflakeState {
+                last_ts: 0,
+                sequence: 0,
+            }),
+        }
+    }
+}
+3.6 当前时间毫秒
+fn current_millis() -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("time went backwards");
+    now.as_millis() as u64
+}
+3.7 等待到下一毫秒
+fn wait_next_millis(last_ts: u64) -> u64 {
+    loop {
+        let ts = current_millis();
+        if ts > last_ts {
+            return ts;
+        }
+        std::thread::sleep(Duration::from_micros(100));
+    }
+}
+3.8 生成逻辑
+impl SnowflakeGenerator {
+    pub fn next_id(&self) -> u64 {
+        let mut guard = self.state.lock().expect("snowflake mutex poisoned");
+
+        let mut ts = current_millis();
+
+        if ts < guard.last_ts {
+            ts = guard.last_ts;
+        }
+
+        if ts == guard.last_ts {
+            guard.sequence = (guard.sequence + 1) & MAX_SEQUENCE;
+
+            if guard.sequence == 0 {
+                ts = wait_next_millis(guard.last_ts);
+            }
+        } else {
+            guard.sequence = 0;
+        }
+
+        guard.last_ts = ts;
+
+        let timestamp_part = (ts - EPOCH_MILLIS) << TIMESTAMP_SHIFT;
+        let worker_part = self.worker_id << WORKER_ID_SHIFT;
+        let sequence_part = guard.sequence;
+
+        timestamp_part | worker_part | sequence_part
+    }
+}
+3.9 一个更稳的版本：时钟回拨处理
+
+上面是宽松处理：
+
+if ts < last_ts { ts = last_ts; }
+
+第一版可接受。
+更严格一点可以直接报错：
+
+pub enum SnowflakeError {
+    ClockMovedBackwards,
+}
+
+但 MVP 阶段先不用搞太复杂。
+
+3.10 如何在项目中使用
+
+建议在 AppState 里放一个全局生成器：
+
+use std::sync::Arc;
+
+pub struct AppState {
+    pub id_gen: Arc<SnowflakeGenerator>,
+}
+
+MessageService 里直接拿：
+
+let message_id = self.id_gen.next_id() as i64;
+
+同理：
+
+user_id
+
+guild_id
+
+channel_id
+
+session-related business ids
+
+都可以用同一个生成器。
+
+3.11 worker_id 从哪里来
+
+第一版单机：
+
+worker_id = 1
+
+以后多实例部署：
+
+从配置文件指定
+
+或从环境变量传入
+
+或启动时由注册中心分配
+
+例如：
+
+[server]
+worker_id = 1
+3.12 反解 Snowflake 时间
+
+调试时很有用。可以加个 helper：
+
+pub fn extract_timestamp(id: u64) -> u64 {
+    (id >> TIMESTAMP_SHIFT) + EPOCH_MILLIS
+}
+
+这样日志里你能快速知道某个 message_id 对应的大概时间。
+
+4. 我建议你现在就补进正式设计文档的内容
+
+如果你要把前面的正式设计文档升级成“工程版 MVP 文档”，我建议把以下内容并进去：
+
+4.1 服务端核心运行模型
+
+每个 WS 连接对应一个 Connection Actor
+
+全局一个 Gateway Hub 管理在线连接
+
+Service 不直接操作 socket
+
+Service 返回 FanoutEvent，由 Hub 执行投递
+
+4.2 消息写入三原则
+
+message_id 由 Snowflake 生成
+
+seq_in_channel 由 channel_sequences 保证单调
+
+client_msg_id + message_dedup 保证幂等
+
+4.3 第一版新增两张关键表
+create table channel_sequences (
+  channel_id bigint primary key,
+  next_seq bigint not null
+);
+create table message_dedup (
+  user_id bigint not null,
+  client_msg_id varchar(64) not null,
+  message_id bigint not null,
+  channel_id bigint not null,
+  created_at timestamptz not null default now(),
+  primary key(user_id, client_msg_id)
+);
+4.4 第一版必须坚持的边界
+
+Gateway 只管连接和投递
+
+Service 只管业务和权限
+
+Repo 只管 SQL
+
+断线恢复只靠 reconnect + fetch_history
+
+不做 ack/replay/outbox
+
+5. 最后给你的“收敛后核心版结论”
+
+你这个 Discord-like 聊天服务器，如果按正确顺序做，第一版最应该牢牢做稳的是下面五件事：
+
+Gateway Actor 模型
+
+MessageService 的事务与幂等
+
+频道内顺序号 seq_in_channel
+
+Snowflake 全局 ID
+
+客户端 pending message + reconnect 后补历史
+
+只要这五个东西稳了，你这个项目就已经不是“玩具聊天室”，而是一个非常像样的实时聊天底座了。
+
+下一步最适合继续补的是：
+
+我直接给你写一版“工程可落地”的 Rust 代码骨架，包括：
+
+packet.rs
+
+gateway/hub.rs
+
+gateway/connection.rs
+
+service/message_service.rs
+
+util/id.rs
+
+以及 sqlx 风格的 repo 接口定义。

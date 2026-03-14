@@ -1,0 +1,7 @@
+{
+  "op": "join_channel",
+  "req_id": "req-5",
+  "data": {
+    "channel_id": "ch-1"
+  }
+}

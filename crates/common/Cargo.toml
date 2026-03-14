@@ -1,0 +1,16 @@
+# File: crates/common/Cargo.toml
+# Generated: 2026-03-12 11:25:00 +08:00
+# Author: Codex (assistant)
+# Summary: Common utilities and shared types.
+# Comment: Minimal crate for compilation checks.
+
+[package]
+name = "common"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

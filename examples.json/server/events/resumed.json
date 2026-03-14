@@ -1,0 +1,8 @@
+{
+  "op": "resumed",
+  "seq": 12,
+  "data": {
+    "session_id": "sess-1",
+    "last_seq": 12
+  }
+}

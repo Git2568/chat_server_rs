@@ -1,0 +1,8 @@
+{
+  "op": "presence_updated",
+  "seq": 12,
+  "data": {
+    "user_id": 42,
+    "status": "online"
+  }
+}

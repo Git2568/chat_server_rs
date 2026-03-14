@@ -1,0 +1,8 @@
+{
+  "op": "mark_read",
+  "req_id": "req-4",
+  "data": {
+    "channel_id": "ch-1",
+    "last_read_seq": 10
+  }
+}

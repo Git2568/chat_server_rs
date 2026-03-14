@@ -1,0 +1,52 @@
+{
+  "client": {
+    "heartbeat": {
+      "ack_seq": 42,
+      "data": {
+        "last_seq": 42
+      },
+      "op": "heartbeat"
+    },
+    "identify": {
+      "data": {
+        "client_name": "desktop",
+        "client_version": "0.1.0",
+        "token": "token-xyz"
+      },
+      "op": "identify",
+      "req_id": "req-1"
+    },
+    "send_message": {
+      "data": {
+        "channel_id": "ch-1",
+        "content": "hello world"
+      },
+      "op": "send_message",
+      "req_id": "req-2"
+    }
+  },
+  "server": {
+    "hello_ack": {
+      "data": {
+        "heartbeat_interval_ms": 45000,
+        "session_id": "sess-1"
+      },
+      "op": "hello_ack",
+      "seq": 1
+    },
+    "message_created": {
+      "data": {
+        "channel_id": "ch-1",
+        "message": {
+          "author_id": 42,
+          "channel_id": "ch-1",
+          "content": "hello world",
+          "id": "msg-1",
+          "seq": 2
+        }
+      },
+      "op": "message_created",
+      "seq": 2
+    }
+  }
+}

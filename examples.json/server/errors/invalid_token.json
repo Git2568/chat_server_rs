@@ -1,0 +1,9 @@
+{
+  "op": "error",
+  "req_id": "req-2",
+  "seq": 14,
+  "data": {
+    "code": "invalid_token",
+    "message": "token expired"
+  }
+}

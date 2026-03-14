@@ -1,0 +1,8 @@
+{
+  "op": "hello",
+  "req_id": "req-0",
+  "data": {
+    "client_name": "desktop",
+    "client_version": "0.1.0"
+  }
+}

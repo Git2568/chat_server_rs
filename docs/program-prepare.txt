@@ -1,0 +1,164 @@
+二、预想的项目骨架
+1.Rust 服务端目录结构
+我建议你第一版先做成 单仓单体，但内部按服务边界拆模块。
+不要一开始真拆微服务，不然开发成本太高。
+推荐结构：
+
+~~~ plainText
+chat-server/
+├── Cargo.toml
+├── .env
+├── migrations/
+│   ├── 0001_init.sql
+│   ├── 0002_message_index.sql
+│   └── 0003_presence.sql
+├── crates/
+│   ├── common/
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── error.rs
+│   │       ├── types.rs
+│   │       ├── config.rs
+│   │       └── utils.rs
+│   ├── protocol/
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── client.rs
+│   │       ├── server.rs
+│   │       ├── event.rs
+│   │       ├── opcode.rs
+│   │       └── model.rs
+│   └── app/
+│       ├── Cargo.toml
+│       └── src/
+│           ├── main.rs
+│           ├── app_state.rs
+│           ├── bootstrap.rs
+│           ├── router.rs
+│           ├── ws/
+│           │   ├── mod.rs
+│           │   ├── handler.rs
+│           │   ├── session.rs
+│           │   ├── connection.rs
+│           │   ├── heartbeat.rs
+│           │   ├── dispatcher.rs
+│           │   └── gateway.rs
+│           ├── http/
+│           │   ├── mod.rs
+│           │   ├── auth.rs
+│           │   ├── channel.rs
+│           │   ├── message.rs
+│           │   └── health.rs
+│           ├── service/
+│           │   ├── mod.rs
+│           │   ├── auth_service.rs
+│           │   ├── user_service.rs
+│           │   ├── guild_service.rs
+│           │   ├── channel_service.rs
+│           │   ├── message_service.rs
+│           │   ├── session_service.rs
+│           │   ├── presence_service.rs
+│           │   └── event_service.rs
+│           ├── repo/
+│           │   ├── mod.rs
+│           │   ├── user_repo.rs
+│           │   ├── guild_repo.rs
+│           │   ├── channel_repo.rs
+│           │   ├── member_repo.rs
+│           │   ├── message_repo.rs
+│           │   ├── session_repo.rs
+│           │   └── read_state_repo.rs
+│           ├── domain/
+│           │   ├── mod.rs
+│           │   ├── user.rs
+│           │   ├── guild.rs
+│           │   ├── channel.rs
+│           │   ├── member.rs
+│           │   ├── message.rs
+│           │   ├── session.rs
+│           │   └── presence.rs
+│           ├── db/
+│           │   ├── mod.rs
+│           │   ├── postgres.rs
+│           │   └── redis.rs
+│           └── infra/
+│               ├── mod.rs
+│               ├── jwt.rs
+│               ├── snowflake.rs
+│               ├── clock.rs
+│               └── tracing.rs
+└── docs/
+    ├── protocol.md
+    ├── db.md
+    └── deploy.md
+~~~
+
+1.1 每层职责
+common
+放公共能力：
+错误类型
+配置
+公共 ID 类型
+时间工具
+通用 Result
+
+protocol/
+这是很关键的一层。
+专门定义 客户端和服务端通信协议，这样：
+Rust 服务端内部统一引用
+Qt 客户端也能按这个协议实现
+协议升级时边界很清晰
+
+app/
+真正的业务应用。
+里面分层建议这样：
+ws/：只管 WebSocket 连接、session、心跳、消息分发入口
+http/：登录、拉历史、健康检查等 REST API
+service/：业务逻辑
+repo/：数据库读写
+domain/：领域对象
+db/：数据库连接池、Redis 客户端
+infra/：JWT、ID 生成、日志
+
+domain/
+数据库实体或领域对象。
+
+db/
+只做数据访问，不要把业务逻辑塞进去。
+
+service/
+核心业务层。
+
+ws(gateway)/
+这个是 WebSocket 长连接层，非常重要
+负责：
+建立连接
+鉴权
+心跳
+收包拆包
+事件分发
+重连恢复
+将服务端事件推给客户端
+建议把 WebSocket 相关代码都集中在这里，不要散落到 http/ 或 service/。
+
+http/
+给登录、拉列表、拉历史、健康检查这些 HTTP 接口用。
+例如：
+POST /api/login
+GET /api/guilds
+GET /api/channels/:id/messages
+GET /healthz
+
+1.2 第一版最核心的几个文件
+如果你想最快落地，优先写这几个：
+main.rs
+state.rs
+gateway/ws_handler.rs
+gateway/dispatcher.rs
+protocol/client.rs
+protocol/server.rs
+services/chat_service.rs
+db/message_repo.rs
+http/auth.rs

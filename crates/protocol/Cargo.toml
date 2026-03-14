@@ -1,0 +1,18 @@
+# File: crates/protocol/Cargo.toml
+# Generated: 2026-03-12 11:25:00 +08:00
+# Author: Codex (assistant)
+# Summary: Wire protocol structures for client/server messaging.
+# Comment: Minimal crate for compilation checks.
+
+[package]
+name = "protocol"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+common = { path = "../common" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lib]
+path = "src/lib.rs"

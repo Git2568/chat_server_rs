@@ -1,0 +1,7 @@
+{
+  "op": "heartbeat_ack",
+  "seq": 12,
+  "data": {
+    "last_seq": 12
+  }
+}

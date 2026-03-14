@@ -1,0 +1,8 @@
+{
+  "op": "resume",
+  "req_id": "req-1r",
+  "data": {
+    "session_id": "sess-1",
+    "last_seq": 12
+  }
+}

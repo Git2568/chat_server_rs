@@ -1,0 +1,28 @@
+# File: crates/app/Cargo.toml
+# Generated: 2026-03-12 11:25:00 +08:00
+# Author: Codex (assistant)
+# Summary: Application entrypoint crate.
+# Comment: Minimal crate for compilation checks.
+
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = "0.7"
+common = { path = "../common" }
+protocol = { path = "../protocol" }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.7", features = ["runtime-tokio", "postgres", "macros"] }
+dotenvy = "0.15"
+jsonwebtoken = "9"
+argon2 = "0.5"
+password-hash = "0.5"
+rand_core = { version = "0.6", features = ["std"] }
+
+[[bin]]
+name = "app"
+path = "src/main.rs"

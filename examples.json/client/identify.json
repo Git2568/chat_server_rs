@@ -1,0 +1,9 @@
+{
+  "op": "identify",
+  "req_id": "req-1",
+  "data": {
+    "token": "token-xyz",
+    "client_name": "desktop",
+    "client_version": "0.1.0"
+  }
+}

@@ -1,0 +1,5 @@
+-- File: migrations/0002_message_index.sql
+-- Generated: 2026-03-12 11:19:15 +08:00
+-- Author: Codex (assistant)
+-- Summary: TODO - describe this migration.
+-- Comment: Skeleton created; implementation pending.

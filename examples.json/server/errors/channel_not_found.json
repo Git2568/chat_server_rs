@@ -1,0 +1,9 @@
+{
+  "op": "error",
+  "req_id": "req-3",
+  "seq": 16,
+  "data": {
+    "code": "channel_not_found",
+    "message": "channel does not exist"
+  }
+}

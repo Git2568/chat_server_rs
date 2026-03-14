@@ -1,0 +1,9 @@
+{
+  "op": "user_typing",
+  "seq": 13,
+  "data": {
+    "channel_id": "ch-1",
+    "user_id": 42,
+    "is_typing": true
+  }
+}

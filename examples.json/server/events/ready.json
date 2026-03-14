@@ -1,0 +1,11 @@
+{
+  "op": "ready",
+  "seq": 1,
+  "data": {
+    "user": {
+      "id": 42,
+      "name": "alice"
+    },
+    "session_id": "sess-1"
+  }
+}

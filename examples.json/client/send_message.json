@@ -1,0 +1,8 @@
+{
+  "op": "send_message",
+  "req_id": "req-2",
+  "data": {
+    "channel_id": "ch-1",
+    "content": "hello world"
+  }
+}

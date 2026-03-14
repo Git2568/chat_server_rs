@@ -1,0 +1,9 @@
+{
+  "op": "error",
+  "req_id": "req-2",
+  "seq": 15,
+  "data": {
+    "code": "rate_limited",
+    "message": "too many requests"
+  }
+}

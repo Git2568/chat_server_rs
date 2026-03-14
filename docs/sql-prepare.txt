@@ -1,0 +1,257 @@
+3. PostgreSQL 表设计
+第一版先支持：
+用户
+服务器/群组 guild
+频道 channel
+成员 membership
+消息 message
+会话 session
+已读游标 read_cursor
+
+3.1 users
+
+~~~ sql
+create table users (
+    id              bigint primary key,
+    username        varchar(32) not null unique,
+    display_name    varchar(64) not null,
+    avatar_url      text,
+    password_hash   text not null,
+    status          smallint not null default 1,
+    created_at      timestamptz not null default now(),
+    updated_at      timestamptz not null default now()
+);
+~~~
+id 可以用 snowflake、uuid、ulid
+
+3.2 guilds
+相当于 Discord 的 server。
+~~~ sql
+create table guilds (
+    id              bigint primary key,
+    name            varchar(100) not null,
+    owner_user_id   bigint not null references users(id),
+    avatar_url      text,
+    created_at      timestamptz not null default now()
+);
+create table guild_members (
+    guild_id        bigint not null references guilds(id) on delete cascade,
+    user_id         bigint not null references users(id) on delete cascade,
+    nickname        varchar(64),
+    role_bits       bigint not null default 0,
+    joined_at       timestamptz not null default now(),
+    primary key (guild_id, user_id)
+);
+~~~
+说明：
+role_bits 第一版可先用位掩码
+后面再扩成 roles 表 + permissions
+
+3.3 channels
+~~~ sql
+create table channels (
+    id              bigint primary key,
+    guild_id        bigint references guilds(id) on delete cascade,
+    name            varchar(100) not null,
+    channel_type    smallint not null,
+    topic           text,
+    position        int not null default 0,
+    created_by      bigint not null references users(id),
+    created_at      timestamptz not null default now()
+);
+~~~
+channel_type 建议：
+1 = guild text
+2 = dm
+3 = group dm
+4 = announcement
+
+3.4 channel_members
+
+如果你要支持私密频道，可以加这张表。
+~~~ sql
+create table channel_members (
+    channel_id       bigint not null references channels(id) on delete cascade,
+    user_id          bigint not null references users(id) on delete cascade,
+    last_read_msg_id bigint,
+    joined_at        timestamptz not null default now(),
+    primary key (channel_id, user_id)
+);
+~~~
+说明：
+公共 guild 频道也可以不给每个人建 member 记录
+但 DM 一定要有
+
+3.5 messages
+
+这是核心表。
+~~~ sql
+create table messages (
+    id                   bigint primary key,
+    channel_id           bigint not null references channels(id) on delete cascade,
+    author_id            bigint not null references users(id),
+    client_msg_id        varchar(64),
+    content              text not null,
+    reply_to_message_id  bigint references messages(id),
+    seq_in_channel       bigint not null,
+    status               smallint not null default 1,
+    created_at           timestamptz not null default now(),
+    edited_at            timestamptz,
+    deleted_at           timestamptz
+);
+~~~
+seq_in_channel：频道内递增序号，拉历史、排序、断点补偿很好用
+client_msg_id：客户端幂等
+status： 1 正常 2 已编辑 3 已删除
+索引非常重要：
+~~~ sql
+create index idx_messages_channel_created_at
+on messages(channel_id, created_at desc);
+
+create index idx_messages_channel_id_id
+on messages(channel_id, id desc);
+
+create index idx_messages_author_user_id
+on messages(author_user_id);
+~~~
+历史消息查询索引
+~~~ sql
+create index idx_messages_channel_id_id_desc
+on messages(channel_id, id desc);
+
+create index idx_messages_channel_seq
+on messages(channel_id, seq_in_channel desc);
+~~~
+
+3.6 幂等约束
+~~~ sql
+create unique index ux_messages_channel_client_msg_id
+on messages(channel_id, author_id, client_msg_id)
+where client_msg_id is not null;
+~~~ 
+这样客户端断线重试发同一条消息，不会插入重复消息。
+
+重要：后面的几个表逻辑有些混乱与重复，序号也可能有问题，请分辨并取舍
+
+3.7 gateway_events
+
+这个表是为了断线恢复。
+~~~ sql
+create table gateway_events (
+    event_id         bigserial primary key,
+    user_id          varchar(64),
+    channel_id       varchar(64),
+    event_type       varchar(64) not null,
+    payload          jsonb not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+作用：
+每次服务端推送重要事件时记录下来
+客户端 resume(last_event_id) 时，从这张表补发
+
+第一版可以只记录：
+message_created
+message_updated
+message_deleted
+read_updated
+
+索引：
+~~~ sql
+create index idx_gateway_events_created_at
+on gateway_events(created_at desc);
+
+create index idx_gateway_events_channel_id_event_id
+on gateway_events(channel_id, event_id asc);
+~~~
+
+3.8 sessions
+~~~ sql
+create table sessions (
+    session_id       varchar(128) primary key,
+    user_id          varchar(64) not null references users(id) on delete cascade,
+    device_id        varchar(128) not null,
+    last_event_id    bigint not null default 0,
+    last_seen_at     timestamptz not null default now(),
+    expires_at       timestamptz not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+作用：
+WebSocket 恢复会话
+多端登录记录
+断线重连状态恢复
+
+3.9 read_cursors
+~~~ sql
+create table read_cursors (
+    user_id                varchar(64) not null references users(id) on delete cascade,
+    channel_id             varchar(64) not null references channels(id) on delete cascade,
+    last_read_message_id   varchar(64),
+    updated_at             timestamptz not null default now(),
+    primary key (user_id, channel_id)
+);
+~~~
+这个表很关键，用于：
+未读数
+已读状态
+恢复 UI
+
+3.10 attachments
+
+以后文件消息要用到。
+~~~ sql
+create table attachments (
+    id               varchar(64) primary key,
+    message_id       varchar(64) not null references messages(id) on delete cascade,
+    file_name        varchar(255) not null,
+    content_type     varchar(128),
+    file_size        bigint not null,
+    storage_key      text not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+第一版可以先不实现文件上传，但表先留着没坏处。
+
+10. event_outbox
+
+如果你准备做可靠恢复，我建议留一张事件表。
+
+create table event_outbox (
+    seq             bigint primary key,
+    user_id         bigint not null references users(id) on delete cascade,
+    event_type      varchar(64) not null,
+    payload         jsonb not null,
+    created_at      timestamptz not null default now()
+);
+
+说明：
+每次推给用户的事件都可落一份
+重连时根据 last_ack_seq 回放
+后面可迁移到 Redis Stream / Kafka
+
+11. presence
+
+在线状态不一定要放 PostgreSQL，Redis 更适合。
+如果你只是想持久化“最后在线时间”，可加：
+
+create table user_presence (
+    user_id          bigint primary key references users(id) on delete cascade,
+    is_online        boolean not null default false,
+    last_active_at   timestamptz not null default now(),
+    updated_at       timestamptz not null default now()
+);
+
+但实时在线状态建议放 Redis。
+
+12. 一个更实用的历史消息查询
+拉某频道最近 50 条：
+
+select id, channel_id, author_id, content, created_at, edited_at
+from messages
+where channel_id = $1
+  and deleted_at is null
+order by id desc
+limit 50;
+
+再在服务端反转一下返回给客户端，按时间正序显示。

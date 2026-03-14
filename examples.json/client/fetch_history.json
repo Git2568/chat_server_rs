@@ -1,0 +1,9 @@
+{
+  "op": "fetch_history",
+  "req_id": "req-3",
+  "data": {
+    "channel_id": "ch-1",
+    "before_seq": 10,
+    "limit": 50
+  }
+}

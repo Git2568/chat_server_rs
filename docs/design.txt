@@ -1,0 +1,1231 @@
+一、设计与整体思路
+1.技术选型
+服务端
+Tokio：异步运行时
+Axum：HTTP API + WebSocket 接入
+tokio-tungstenite：底层 WebSocket 通信
+Serde / serde_json：协议序列化
+SQLx 或 SeaORM：数据库访问
+PostgreSQL：核心业务数据
+Redis：会话、在线状态、分布式 pub/sub、限流
+
+这套路线和当前 Rust 生态更贴合；Axum 本身强调路由、提取器、中间件整合，tokio-tungstenite 明确定位是 tungstenite 的 Tokio 异步封装。
+
+Qt 客户端
+QWebSocket
+QJsonDocument / QJsonObject
+Model/View 管理消息列表
+单独封装 ChatConnection 通信层，不要把协议逻辑直接塞进 UI
+
+
+2.先不要选 Socket.IO
+如果你的 Qt 客户端准备用 QWebSocket，那服务端就最好坚持 原生 WebSocket 协议。
+Rust 里也有 socketioxide 这种做 Socket.IO 的库，而且它支持 rooms、namespaces、ack 等能力；但那是给 Socket.IO 客户端 用的，不是给原生 QWebSocket 直接兼容的。
+
+所以你的场景里，最稳的路线是：
+Qt 原生 WebSocket ↔ Rust 原生 WebSocket
+这样协议更清晰，调试也更简单。
+
+3.推荐的系统分层
+第一层：Gateway 网关层
+
+职责：
+建立 WebSocket 连接
+鉴权
+心跳
+断线处理
+将消息转发给业务层
+这个层不要写太多业务逻辑。它最重要的是稳定维护连接。
+
+第二层：Chat Service 聊天业务层
+
+第三层：Presence 在线状态层
+
+第四层：Storage 存储层
+
+4.最该先定下来的，是协议
+建议所有客户端和服务端都走统一包结构：
+~~~ json
+{
+  "op": "send_message",
+  "seq": 12345,
+  "trace_id": "5f8c...",
+  "data": {
+    "channel_id": "c_1001",
+    "content": "hello"
+  }
+}
+~~~
+
+服务端响应：
+~~~ json
+{
+  "op": "message_created",
+  "seq": 98765,
+  "trace_id": "5f8c...",
+  "data": {
+    "message_id": "m_9001",
+    "channel_id": "c_1001",
+    "author_id": "u_1",
+    "content": "hello",
+    "created_at": 1773280000
+  }
+}
+~~~
+
+建议最少包含：
+op：事件名 / 操作名
+seq：服务端事件序号
+trace_id：排查问题
+data：负载
+code / message：错误码与错误信息
+
+5.Discord 风格系统必须有的关键能力
+
+消息序列号
+每个连接都需要知道：
+自己收到第几条事件了
+重连后从哪一条继续补
+
+ACK 机制
+客户端收到事件后回 ack。
+否则断线重连时，你不知道哪些消息需要补发。
+
+心跳机制
+不能只靠 TCP/WS 默认状态。
+要有业务心跳，比如：
+client 每 20~30 秒发一次 ping
+server 记录最后存活时间
+超时断开
+Axum 的 WebSocket 升级接口支持调整如 max_message_size 之类的限制，这对聊天系统限制异常大包也很有用。
+
+重连与恢复
+真正像 Discord 的体验，不是“断了就重登”，而是：
+带 session_id 重连
+上报最后 ack 的 seq
+服务端补发这期间遗漏的事件
+
+权限模型
+至少要有：
+用户
+群组 / 服务器
+频道
+角色
+权限位
+
+6.数据库怎么拆
+
+PostgreSQL 适合存
+用户
+频道
+频道成员关系
+消息
+附件元数据
+已读游标
+角色与权限
+
+Redis 适合存
+用户在线状态
+user_id -> gateway_node
+会话 token / 短期 session
+最近事件缓存
+分布式广播通道
+
+
+7.你的开发路线应该分 4 个阶段
+
+Phase 1：单机可用版
+功能：
+登录
+建立 WebSocket
+公共频道聊天
+消息入库
+历史消息分页
+心跳
+断线重连
+这是第一个里程碑。
+
+Phase 2：像样版
+功能：
+私聊
+多频道
+在线状态
+正在输入
+已读游标
+未读数
+
+Phase 3：工程化版
+功能：
+Redis 做广播
+网关和业务服务拆分
+多实例部署
+JWT / session 鉴权
+限流
+审计日志
+后台管理
+
+Phase 4：接近 Discord 风格
+功能：
+多端同步
+精确重连恢复
+文件消息
+搜索
+消息编辑 / 撤回
+角色权限
+推送通知
+分片 / 横向扩容
+
+8. 对你这个项目，最推荐的最小架构
+服务端
+axum：HTTP + WS 接入
+tokio：异步任务
+serde_json：协议
+sqlx + postgres
+redis
+tracing
+
+客户端
+Qt QWebSocket
+登录走 HTTP
+聊天走 WS
+断线自动重连
+本地缓存最近消息
+UI 和网络层分离
+
+9. 一个很重要的现实建议
+不要一开始追求：
+语音频道
+视频
+端到端加密
+超复杂权限
+全局搜索
+分布式一致性已读状态
+先把 文本聊天 + 历史消息 + 未读 + 重连恢复 做稳。
+这四件事做稳了，已经是很强的聊天底座了。
+
+10. 我对你的最终建议
+如果你的目标真的是做一个长期可扩展的聊天系统，直接按这个原则：
+“单体先行，协议先稳，连接层和业务层尽早分离，后面再上 Redis 和多节点。”
+也就是第一版别急着微服务化，但代码结构要按微服务边界写。
+你现在最适合立刻开工的第一版模块是：
+auth-service
+gateway-ws
+chat-service
+postgres
+qt-client
+
+如果你愿意，我下一条可以直接给你一份可落地的项目骨架，包括：
+Rust 服务端目录结构
+WebSocket 消息协议枚举设计
+PostgreSQL 表设计
+Qt 客户端类设计
+“频道广播 + 历史拉取 + 重连恢复”的最小实现路线
+
+
+
+
+二、预想的项目骨架
+1.Rust 服务端目录结构
+我建议你第一版先做成 单仓单体，但内部按服务边界拆模块。
+不要一开始真拆微服务，不然开发成本太高。
+推荐结构：
+
+~~~ plainText
+chat-server/
+├── Cargo.toml
+├── .env
+├── migrations/
+│   ├── 0001_init.sql
+│   ├── 0002_message_index.sql
+│   └── 0003_presence.sql
+├── crates/
+│   ├── common/
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── error.rs
+│   │       ├── types.rs
+│   │       ├── config.rs
+│   │       └── utils.rs
+│   ├── protocol/
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── client.rs
+│   │       ├── server.rs
+│   │       ├── event.rs
+│   │       ├── opcode.rs
+│   │       └── model.rs
+│   └── app/
+│       ├── Cargo.toml
+│       └── src/
+│           ├── main.rs
+│           ├── app_state.rs
+│           ├── bootstrap.rs
+│           ├── router.rs
+│           ├── ws/
+│           │   ├── mod.rs
+│           │   ├── handler.rs
+│           │   ├── session.rs
+│           │   ├── connection.rs
+│           │   ├── heartbeat.rs
+│           │   ├── dispatcher.rs
+│           │   └── gateway.rs
+│           ├── http/
+│           │   ├── mod.rs
+│           │   ├── auth.rs
+│           │   ├── channel.rs
+│           │   ├── message.rs
+│           │   └── health.rs
+│           ├── service/
+│           │   ├── mod.rs
+│           │   ├── auth_service.rs
+│           │   ├── user_service.rs
+│           │   ├── guild_service.rs
+│           │   ├── channel_service.rs
+│           │   ├── message_service.rs
+│           │   ├── session_service.rs
+│           │   ├── presence_service.rs
+│           │   └── event_service.rs
+│           ├── repo/
+│           │   ├── mod.rs
+│           │   ├── user_repo.rs
+│           │   ├── guild_repo.rs
+│           │   ├── channel_repo.rs
+│           │   ├── member_repo.rs
+│           │   ├── message_repo.rs
+│           │   ├── session_repo.rs
+│           │   └── read_state_repo.rs
+│           ├── domain/
+│           │   ├── mod.rs
+│           │   ├── user.rs
+│           │   ├── guild.rs
+│           │   ├── channel.rs
+│           │   ├── member.rs
+│           │   ├── message.rs
+│           │   ├── session.rs
+│           │   └── presence.rs
+│           ├── db/
+│           │   ├── mod.rs
+│           │   ├── postgres.rs
+│           │   └── redis.rs
+│           └── infra/
+│               ├── mod.rs
+│               ├── jwt.rs
+│               ├── snowflake.rs
+│               ├── clock.rs
+│               └── tracing.rs
+└── docs/
+    ├── protocol.md
+    ├── db.md
+    └── deploy.md
+~~~
+
+1.1 每层职责
+common
+放公共能力：
+错误类型
+配置
+公共 ID 类型
+时间工具
+通用 Result
+
+protocol/
+这是很关键的一层。
+专门定义 客户端和服务端通信协议，这样：
+Rust 服务端内部统一引用
+Qt 客户端也能按这个协议实现
+协议升级时边界很清晰
+
+app/
+真正的业务应用。
+里面分层建议这样：
+ws/：只管 WebSocket 连接、session、心跳、消息分发入口
+http/：登录、拉历史、健康检查等 REST API
+service/：业务逻辑
+repo/：数据库读写
+domain/：领域对象
+db/：数据库连接池、Redis 客户端
+infra/：JWT、ID 生成、日志
+
+domain/
+数据库实体或领域对象。
+
+db/
+只做数据访问，不要把业务逻辑塞进去。
+
+service/
+核心业务层。
+
+ws(gateway)/
+这个是 WebSocket 长连接层，非常重要
+负责：
+建立连接
+鉴权
+心跳
+收包拆包
+事件分发
+重连恢复
+将服务端事件推给客户端
+建议把 WebSocket 相关代码都集中在这里，不要散落到 http/ 或 service/。
+
+http/
+给登录、拉列表、拉历史、健康检查这些 HTTP 接口用。
+例如：
+POST /api/login
+GET /api/guilds
+GET /api/channels/:id/messages
+GET /healthz
+
+1.2 第一版最核心的几个文件
+如果你想最快落地，优先写这几个：
+main.rs
+state.rs
+gateway/ws_handler.rs
+gateway/dispatcher.rs
+protocol/client.rs
+protocol/server.rs
+services/chat_service.rs
+db/message_repo.rs
+http/auth.rs
+
+2. WebSocket 消息协议枚举设计
+从第一天就统一协议包格式。
+
+2.1 统一包结构
+客户端 和 服务端
+
+~~~ json
+{
+  "op": 2,
+  "event": "send_message",
+  "seq": 12345,
+  "req_id": "9f4d5c7a",
+  "ack": 0,
+  "data": {}
+}
+~~~
+字段含义：
+op：操作码，粗粒度分类
+event：具体事件名
+seq：服务端事件序号
+req_id：请求唯一 ID，用于请求-响应匹配
+ack：客户端最后确认收到的服务端序号
+data：业务数据
+
+2. 操作码设计
+~~~ rust
+#[repr(u16)]
+pub enum OpCode {
+    Hello = 1,            // 服务端欢迎包，告知 heartbeat_interval
+    Identify = 2,         // 客户端鉴权登录
+    Identified = 3,       // 服务端确认登录成功
+    Resume = 4,           // 客户端断线恢复
+    Resumed = 5,          // 服务端确认恢复成功
+
+    Heartbeat = 10,       // 客户端心跳
+    HeartbeatAck = 11,    // 服务端心跳响应
+
+    Request = 20,         // 客户端发业务请求
+    Response = 21,        // 服务端对请求的响应
+    Event = 22,           // 服务端主动推送事件
+    Error = 23,           // 服务端错误包
+
+    Ack = 30,             // 客户端确认收到某个 seq
+}
+~~~
+
+或者建议分三层：
+ClientOp：客户端操作枚举
+ServerOp：服务端事件枚举
+Payload：各类 data 结构
+
+以下是三个枚举的结构
+客户端操作枚举
+~~~ rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientOp {
+    Hello,
+    Identify,
+    Resume,
+    Heartbeat,
+    SendMessage,
+    FetchHistory,
+    MarkRead,
+    TypingStart,
+    TypingStop,
+    JoinChannel,
+    LeaveChannel,
+}
+~~~
+
+服务端事件枚举
+
+~~~ rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerOp {
+    HelloAck,
+    Ready,
+    Resumed,
+    HeartbeatAck,
+    MessageCreated,
+    MessageUpdated,
+    MessageDeleted,
+    HistoryChunk,
+    ReadUpdated,
+    UserTyping,
+    PresenceUpdated,
+    JoinedChannel,
+    LeftChannel,
+    Error,
+}
+~~~
+2.6 通用包结构
+客户端包
+~~~ rust
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ClientPacket {
+    pub op: ClientOp,
+    pub req_id: Option<String>,
+    pub seq: Option<i64>,
+    pub data: Value,
+}
+~~~
+服务端包
+
+~~~ rust
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ServerPacket {
+    pub op: ServerOp,
+    pub event_id: Option<i64>,
+    pub req_id: Option<String>,
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub data: Value,
+}
+~~~
+
+更推荐的强类型方式
+如果你想更稳，可以用 tagged enum：
+
+~~~ rust
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", content = "data", rename_all = "snake_case")]
+pub enum ClientEvent {
+    Hello(HelloReq),
+    Identify(IdentifyReq),
+    Resume(ResumeReq),
+    Heartbeat(HeartbeatReq),
+    SendMessage(SendMessageReq),
+    FetchHistory(FetchHistoryReq),
+    MarkRead(MarkReadReq),
+    TypingStart(TypingReq),
+    TypingStop(TypingReq),
+    JoinChannel(JoinChannelReq),
+    LeaveChannel(LeaveChannelReq),
+}
+~~~
+服务端：
+~~~ rust
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", content = "data", rename_all = "snake_case")]
+pub enum ServerEvent {
+    HelloAck(HelloAck),
+    Ready(ReadyEvent),
+    Resumed(ResumedEvent),
+    HeartbeatAck(HeartbeatAck),
+    MessageCreated(MessageCreatedEvent),
+    HistoryChunk(HistoryChunkEvent),
+    ReadUpdated(ReadUpdatedEvent),
+    PresenceUpdated(PresenceEvent),
+    UserTyping(UserTypingEvent),
+    Error(ErrorEvent),
+}
+~~~
+这个方式更适合大型项目。
+
+2.8 关键 payload 设计
+1) Identify
+首次登录 WebSocket
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IdentifyReq {
+    pub token: String,
+    pub device_id: String,
+    pub client_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IdentifiedData {
+    pub user_id: i64,
+    pub session_id: String,
+    pub server_time_ms: i64,
+    pub heartbeat_interval_ms: u64,
+}
+~~~
+
+2) Resume
+断线恢复
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumeReq {
+    pub session_id: String,
+    pub last_seq: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumedData {
+    pub session_id: String,
+    pub replayed_events: usize,
+}
+~~~
+
+3) SendMessage
+
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendMessageReq {
+    pub channel_id: i64,
+    pub client_msg_id: String,
+    pub content: String,
+    pub reply_to_message_id: Option<i64>,
+}
+~~~
+
+这里的 nonce 很重要。
+它能解决：
+客户端重试导致重复发消息
+UI 本地消息气泡与服务端消息 ID 对齐
+
+客户端发消息时本地先生成，服务端回包时原样带回，这样 Qt 客户端可以把“本地临时消息”替换成“正式消息”。
+
+4) 消息事件体
+
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageCreatedEvent {
+    pub message: MessageDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageUpdatedEvent {
+    pub message_id: i64,
+    pub channel_id: i64,
+    pub content: String,
+    pub edited_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageDeletedEvent {
+    pub message_id: i64,
+    pub channel_id: i64,
+    pub deleted_at: i64,
+}
+
+// MessageDto
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageDto {
+    pub message_id: i64,
+    pub channel_id: i64,
+    pub guild_id: Option<i64>,
+    pub author_id: i64,
+    pub content: String,
+    pub client_msg_id: Option<String>,
+    pub reply_to_message_id: Option<i64>,
+    pub created_at: i64,
+    pub edited_at: Option<i64>,
+}
+~~~
+5) FetchHistoryReq
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FetchHistoryReq {
+    pub channel_id: i64,
+    pub before_message_id: Option<i64>,
+    pub limit: u32,
+}
+~~~
+6) HistoryChunkEvent
+这个要判断是否需要
+~~~ rust
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HistoryChunkEvent {
+    pub channel_id: String,
+    pub messages: Vec<MessageDto>,
+    pub has_more: bool,
+}
+~~~
+
+7) MarkReadReq
+这个要判断是否需要
+~~~ rust
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MarkReadReq {
+    pub channel_id: String,
+    pub last_read_message_id: String,
+}
+~~~ 
+8) Heartbeat
+~~~ rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PingReq {
+    pub ts_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PongData {
+    pub ts_ms: i64,
+}
+~~~
+9) 错误包设计
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorData {
+    pub code: String,
+    pub message: String,
+    pub detail: Option<String>,
+}
+
+
+2.9 错误码建议
+
+统一字符串错误码，别用散乱中文。
+~~~ rust
+pub const ERR_UNAUTHORIZED: &str = "UNAUTHORIZED";
+pub const ERR_FORBIDDEN: &str = "FORBIDDEN";
+pub const ERR_CHANNEL_NOT_FOUND: &str = "CHANNEL_NOT_FOUND";
+pub const ERR_MESSAGE_TOO_LONG: &str = "MESSAGE_TOO_LONG";
+pub const ERR_INVALID_PAYLOAD: &str = "INVALID_PAYLOAD";
+pub const ERR_RESUME_EXPIRED: &str = "RESUME_EXPIRED";
+~~~ 
+错误事件：
+~~~ rust
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ErrorEvent {
+    pub code: String,
+    pub message: String,
+    pub req_id: Option<String>,
+}
+~~~ 
+2.10 一个完整交互流程
+建连后服务端先发{"op", "event", "seq",  "data":{"heartbeat_interval_ms"}}
+客户端鉴权{"op","event","req_id","data": {"token","device_id","client_version"}}
+服务端返回成功{"op","event","seq","req_id","data": {"user_id","session_id","server_time_ms","heartbeat_interval_ms"}}
+客户端发消息{"op","event","req_id","data": {"channel_id","client_msg_id","content"}}
+服务端广播
+{
+	"op","event","seq","data": 
+	{
+		"message": {
+			"message_id","channel_id","guild_id","author_id","content","client_msg_id","reply_to_message_id","created_at","edited_at"
+		}
+	}
+}
+
+3. PostgreSQL 表设计
+第一版先支持：
+用户
+服务器/群组 guild
+频道 channel
+成员 membership
+消息 message
+会话 session
+已读游标 read_cursor
+
+3.1 users
+
+~~~ sql
+create table users (
+    id              bigint primary key,
+    username        varchar(32) not null unique,
+    display_name    varchar(64) not null,
+    avatar_url      text,
+    password_hash   text not null,
+    status          smallint not null default 1,
+    created_at      timestamptz not null default now(),
+    updated_at      timestamptz not null default now()
+);
+~~~
+id 可以用 snowflake、uuid、ulid
+
+3.2 guilds
+相当于 Discord 的 server。
+~~~ sql
+create table guilds (
+    id              bigint primary key,
+    name            varchar(100) not null,
+    owner_user_id   bigint not null references users(id),
+    avatar_url      text,
+    created_at      timestamptz not null default now()
+);
+create table guild_members (
+    guild_id        bigint not null references guilds(id) on delete cascade,
+    user_id         bigint not null references users(id) on delete cascade,
+    nickname        varchar(64),
+    role_bits       bigint not null default 0,
+    joined_at       timestamptz not null default now(),
+    primary key (guild_id, user_id)
+);
+~~~
+说明：
+role_bits 第一版可先用位掩码
+后面再扩成 roles 表 + permissions
+
+3.3 channels
+~~~ sql
+create table channels (
+    id              bigint primary key,
+    guild_id        bigint references guilds(id) on delete cascade,
+    name            varchar(100) not null,
+    channel_type    smallint not null,
+    topic           text,
+    position        int not null default 0,
+    created_by      bigint not null references users(id),
+    created_at      timestamptz not null default now()
+);
+~~~
+channel_type 建议：
+1 = guild text
+2 = dm
+3 = group dm
+4 = announcement
+
+3.4 channel_members
+
+如果你要支持私密频道，可以加这张表。
+~~~ sql
+create table channel_members (
+    channel_id       bigint not null references channels(id) on delete cascade,
+    user_id          bigint not null references users(id) on delete cascade,
+    last_read_msg_id bigint,
+    joined_at        timestamptz not null default now(),
+    primary key (channel_id, user_id)
+);
+~~~
+说明：
+公共 guild 频道也可以不给每个人建 member 记录
+但 DM 一定要有
+
+3.5 messages
+
+这是核心表。
+~~~ sql
+create table messages (
+    id                   bigint primary key,
+    channel_id           bigint not null references channels(id) on delete cascade,
+    author_id            bigint not null references users(id),
+    client_msg_id        varchar(64),
+    content              text not null,
+    reply_to_message_id  bigint references messages(id),
+    seq_in_channel       bigint not null,
+    status               smallint not null default 1,
+    created_at           timestamptz not null default now(),
+    edited_at            timestamptz,
+    deleted_at           timestamptz
+);
+~~~
+seq_in_channel：频道内递增序号，拉历史、排序、断点补偿很好用
+client_msg_id：客户端幂等
+status： 1 正常 2 已编辑 3 已删除
+索引非常重要：
+~~~ sql
+create index idx_messages_channel_created_at
+on messages(channel_id, created_at desc);
+
+create index idx_messages_channel_id_id
+on messages(channel_id, id desc);
+
+create index idx_messages_author_user_id
+on messages(author_user_id);
+~~~
+历史消息查询索引
+~~~ sql
+create index idx_messages_channel_id_id_desc
+on messages(channel_id, id desc);
+
+create index idx_messages_channel_seq
+on messages(channel_id, seq_in_channel desc);
+~~~
+
+3.6 幂等约束
+~~~ sql
+create unique index ux_messages_channel_client_msg_id
+on messages(channel_id, author_id, client_msg_id)
+where client_msg_id is not null;
+~~~ 
+这样客户端断线重试发同一条消息，不会插入重复消息。
+
+重要：后面的几个表逻辑有些混乱与重复，序号也可能有问题，请分辨并取舍
+
+3.7 gateway_events
+
+这个表是为了断线恢复。
+~~~ sql
+create table gateway_events (
+    event_id         bigserial primary key,
+    user_id          varchar(64),
+    channel_id       varchar(64),
+    event_type       varchar(64) not null,
+    payload          jsonb not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+作用：
+每次服务端推送重要事件时记录下来
+客户端 resume(last_event_id) 时，从这张表补发
+
+第一版可以只记录：
+message_created
+message_updated
+message_deleted
+read_updated
+
+索引：
+~~~ sql
+create index idx_gateway_events_created_at
+on gateway_events(created_at desc);
+
+create index idx_gateway_events_channel_id_event_id
+on gateway_events(channel_id, event_id asc);
+~~~
+
+3.8 sessions
+~~~ sql
+create table sessions (
+    session_id       varchar(128) primary key,
+    user_id          varchar(64) not null references users(id) on delete cascade,
+    device_id        varchar(128) not null,
+    last_event_id    bigint not null default 0,
+    last_seen_at     timestamptz not null default now(),
+    expires_at       timestamptz not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+作用：
+WebSocket 恢复会话
+多端登录记录
+断线重连状态恢复
+
+3.9 read_cursors
+~~~ sql
+create table read_cursors (
+    user_id                varchar(64) not null references users(id) on delete cascade,
+    channel_id             varchar(64) not null references channels(id) on delete cascade,
+    last_read_message_id   varchar(64),
+    updated_at             timestamptz not null default now(),
+    primary key (user_id, channel_id)
+);
+~~~
+这个表很关键，用于：
+未读数
+已读状态
+恢复 UI
+
+3.10 attachments
+
+以后文件消息要用到。
+~~~ sql
+create table attachments (
+    id               varchar(64) primary key,
+    message_id       varchar(64) not null references messages(id) on delete cascade,
+    file_name        varchar(255) not null,
+    content_type     varchar(128),
+    file_size        bigint not null,
+    storage_key      text not null,
+    created_at       timestamptz not null default now()
+);
+~~~
+第一版可以先不实现文件上传，但表先留着没坏处。
+
+10. event_outbox
+
+如果你准备做可靠恢复，我建议留一张事件表。
+
+create table event_outbox (
+    seq             bigint primary key,
+    user_id         bigint not null references users(id) on delete cascade,
+    event_type      varchar(64) not null,
+    payload         jsonb not null,
+    created_at      timestamptz not null default now()
+);
+
+说明：
+每次推给用户的事件都可落一份
+重连时根据 last_ack_seq 回放
+后面可迁移到 Redis Stream / Kafka
+
+11. presence
+
+在线状态不一定要放 PostgreSQL，Redis 更适合。
+如果你只是想持久化“最后在线时间”，可加：
+
+create table user_presence (
+    user_id          bigint primary key references users(id) on delete cascade,
+    is_online        boolean not null default false,
+    last_active_at   timestamptz not null default now(),
+    updated_at       timestamptz not null default now()
+);
+
+但实时在线状态建议放 Redis。
+
+12. 一个更实用的历史消息查询
+拉某频道最近 50 条：
+
+select id, channel_id, author_id, content, created_at, edited_at
+from messages
+where channel_id = $1
+  and deleted_at is null
+order by id desc
+limit 50;
+
+再在服务端反转一下返回给客户端，按时间正序显示。
+
+
+四、Qt 客户端类设计
+Qt 客户端最怕“MainWindow 巨石类”。
+你应该从一开始就分层：
+网络层
+协议层
+数据模型层
+UI 层
+
+推荐目录
+~~~ plainText
+qt-chat-client/
+├── CMakeLists.txt
+├── src/
+│   ├── main.cpp
+│   ├── app/
+│   │   ├── AppContext.h
+│   │   └── AppContext.cpp
+│   ├── net/
+│   │   ├── ChatSocketClient.h
+│   │   ├── ChatSocketClient.cpp
+│   │   ├── HttpApiClient.h
+│   │   └── HttpApiClient.cpp
+│   ├── protocol/
+│   │   ├── WsFrame.h
+│   │   ├── WsFrame.cpp
+│   │   ├── EventTypes.h
+│   │   └── JsonCodec.h
+│   ├── model/
+│   │   ├── User.h
+│   │   ├── Channel.h
+│   │   ├── Message.h
+│   │   ├── SessionState.h
+│   │   └── Presence.h
+│   ├── store/
+│   │   ├── SessionStore.h
+│   │   ├── SessionStore.cpp
+│   │   ├── MessageStore.h
+│   │   ├── MessageStore.cpp
+│   │   ├── ChannelStore.h
+│   │   └── ChannelStore.cpp
+│   ├── viewmodel/
+│   │   ├── ChatViewModel.h
+│   │   ├── ChatViewModel.cpp
+│   │   ├── ChannelListViewModel.h
+│   │   └── ChannelListViewModel.cpp
+│   ├── ui/
+│   │   ├── LoginWindow.h
+│   │   ├── LoginWindow.cpp
+│   │   ├── MainWindow.h
+│   │   ├── MainWindow.cpp
+│   │   ├── ChatPage.h
+│   │   ├── ChatPage.cpp
+│   │   ├── MessageListModel.h
+│   │   └── MessageListModel.cpp
+│   └── util/
+│       ├── Log.h
+│       ├── TimeUtil.h
+│       └── IdUtil.h
+~~~
+核心类职责
+ChatSocketClient
+这是最核心的 WebSocket 通信类。
+职责：建立连接、收发文本消息、自动重连、心跳、维护 session_id / last_seq、发出信号给上层
+
+HttpApiClient
+职责：登录、拉频道列表、拉历史消息、上传附件、非实时 API
+因为聊天系统不是所有东西都要走 WebSocket。
+通常： 
+登录：HTTP；拉历史消息：HTTP 或 WS 都行；实时消息：WS
+
+SessionStore
+职责：
+存当前登录用户
+token
+session_id
+last_seq
+当前选中的 channel_id
+
+MessageStore
+职责：
+管理内存中的消息列表
+按 channel 分类缓存
+去重
+更新消息状态
+给 MessageListModel 提供数据
+建议内部结构：
+QHash<qint64, QVector<Message>> m_messagesByChannel;
+QHash<QString, qint64> m_clientMsgIdToServerMsgId;
+
+MessageListModel
+如果你用 Qt Widgets，也建议用 QAbstractListModel 或 QAbstractTableModel。
+不要直接拿 QListWidget 硬塞。
+职责：
+给消息列表视图提供数据
+支持追加、修改、删除消息
+让 UI 自动刷新
+
+ChatViewModel
+这是 UI 和网络层之间的桥。
+职责：
+接收 UI 发来的“发送消息”
+调用 ChatSocketClient
+接收服务端事件
+更新 MessageStore
+通知 UI 更新
+ 
+这样你的 MainWindow 不需要知道协议细节。
+
+8.Qt 端消息模型
+struct Message
+{
+    qint64 messageId = 0;
+    qint64 channelId = 0;
+    qint64 authorId = 0;
+    QString clientMsgId;
+    QString content;
+    qint64 createdAt = 0;
+    std::optional<qint64> editedAt;
+    bool sending = false;
+    bool failed = false;
+};
+发送消息时，先插入一条本地消息：
+
+Message msg;
+msg.clientMsgId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+msg.channelId = channelId;
+msg.authorId = currentUserId;
+msg.content = text;
+msg.sending = true;
+
+等收到服务端 message_created 后：
+根据 client_msg_id 找到本地消息
+更新 messageId
+把 sending = false
+这样体验会像现代聊天软件。
+
+9. 关键信号流
+* 登录流程
+LoginWindow 调 HttpApiClient::login
+成功后拿到 token
+写入 SessionStore
+调 ChatSocketClient::connectToServer
+连接成功后发 identify
+* 收消息流程
+ChatSocketClient::onTextMessageReceived
+解析 JSON
+发 serverEventReceived(event, data)
+ChatViewModel 接住
+更新 MessageStore
+MessageListModel 刷新 UI
+* 重连流程
+socket 断开
+自动重连
+若有 session_id + last_seq，发 resume
+服务端补发遗漏事件
+更新 UI 状态
+
+10. Qt 客户端建议分成这几个类
+
+最少需要：
+HttpApiClient
+ChatSocketClient
+SessionStore
+MessageStore
+ChannelStore
+ChatViewModel
+MessageListModel
+MainWindow
+ChatPage
+
+这个规模是比较健康的。
+
+五、你可以直接照着做的第一版实现顺序
+
+我建议按下面顺序，不要乱：
+
+第一步
+先做协议层：
+Rust protocol crate
+Qt WsFrame / JsonCodec
+
+第二步
+做基础表：
+users
+channels
+channel_members
+messages
+user_sessions
+
+第三步
+做 Rust HTTP：
+/login
+/channels
+/channels/:id/messages
+
+第四步
+做 Rust WebSocket：
+hello
+identify
+heartbeat
+send_message
+message_created
+
+第五步
+做 Qt：
+登录
+连接 WS
+发消息
+收消息
+消息列表显示
+
+第六步
+做增强：
+resume
+ack
+typing
+presence
+
+六、我给你的最终建议
+如果你真想做成“Discord 风格”的长期项目，第一版务必坚持这三条：
+第一，协议独立。
+不要把协议结构散落在 handler 里。
+第二，消息幂等。
+一定要有 client_msg_id。
+第三，为重连恢复预留 seq/session。
+哪怕第一版只做最简版，也要把这两个字段从一开始就放进去。
+
+
+
+
+
+
+
+
+
+
+

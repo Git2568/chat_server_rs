@@ -1,0 +1,18 @@
+{
+  "op": "history_chunk",
+  "req_id": "req-3",
+  "seq": 10,
+  "data": {
+    "channel_id": "ch-1",
+    "messages": [
+      {
+        "id": "msg-1",
+        "channel_id": "ch-1",
+        "author_id": 42,
+        "content": "hello world",
+        "seq": 2
+      }
+    ],
+    "has_more": true
+  }
+}
