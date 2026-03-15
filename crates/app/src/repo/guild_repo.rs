@@ -1,27 +1,40 @@
 //! File: crates/app/src/repo/guild_repo.rs
-//! Generated: 2026-03-12 11:19:15 +08:00
-//! Author: Codex (assistant)
-//! Summary: Guild repository (mock).
-//! Comment: Replace with DB queries later.
+//! Summary: Guild repository (Postgres).
+//! Comment: Data access only; no permission logic.
 
-#[derive(Clone, Default)]
-pub struct GuildRepo;
+use sqlx::PgPool;
+
+#[derive(Clone)]
+pub struct GuildRepo {
+    pool: PgPool,
+}
 
 #[derive(Clone)]
 pub struct GuildRecord {
-    pub id: u64,
+    pub id: i64,
     pub name: String,
 }
 
 impl GuildRepo {
-    pub fn new() -> Self {
-        Self
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 
-    pub fn list_for_user(&self, _user_id: u64) -> Vec<GuildRecord> {
-        vec![GuildRecord {
-            id: 1,
-            name: "example".to_string(),
-        }]
+    pub async fn list_for_user(&self, user_id: i64) -> Result<Vec<GuildRecord>, sqlx::Error> {
+        let records = sqlx::query_as!(
+            GuildRecord,
+            r#"
+            SELECT g.id, g.name
+            FROM guilds g
+            INNER JOIN guild_members gm ON gm.guild_id = g.id
+            WHERE gm.user_id = $1
+            ORDER BY g.id ASC
+            "#,
+            user_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records)
     }
 }

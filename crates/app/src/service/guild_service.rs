@@ -1,12 +1,10 @@
 //! File: crates/app/src/service/guild_service.rs
-//! Generated: 2026-03-12 11:19:15 +08:00
-//! Author: Codex (assistant)
-//! Summary: Guild service (mock).
-//! Comment: Replace with real DB queries.
+//! Summary: Guild service (DB-backed).
+//! Comment: Business logic stays here; data access in repo.
 
 use crate::repo::guild_repo::GuildRepo;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct GuildService {
     guild_repo: GuildRepo,
 }
@@ -22,11 +20,14 @@ impl GuildService {
         Self { guild_repo }
     }
 
-    pub fn list_guilds(&self, _user_id: u64) -> Vec<GuildSummary> {
-        self.guild_repo
-            .list_for_user(_user_id)
+    pub async fn list_guilds(&self, user_id: u64) -> Result<Vec<GuildSummary>, sqlx::Error> {
+        let records = self.guild_repo.list_for_user(user_id as i64).await?;
+        Ok(records
             .into_iter()
-            .map(|g| GuildSummary { id: g.id, name: g.name })
-            .collect()
+            .map(|g| GuildSummary {
+                id: g.id as u64,
+                name: g.name,
+            })
+            .collect())
     }
 }

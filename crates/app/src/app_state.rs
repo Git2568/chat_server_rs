@@ -11,10 +11,14 @@ use sqlx::PgPool;
 use crate::db::postgres;
 use crate::infra::snowflake::SnowflakeGenerator;
 use crate::repo::guild_repo::GuildRepo;
+use crate::repo::channel_repo::ChannelRepo;
+use crate::repo::channel_sequence_repo::ChannelSequenceRepo;
+use crate::repo::member_repo::MemberRepo;
 use crate::repo::message_repo::MessageRepo;
 use crate::repo::read_state_repo::ReadStateRepo;
 use crate::repo::user_repo::UserRepo;
 use crate::service::auth_service::AuthService;
+use crate::service::channel_service::ChannelService;
 use crate::service::guild_service::GuildService;
 use crate::service::message_service::MessageService;
 use crate::service::read_service::ReadService;
@@ -25,6 +29,7 @@ pub struct AppState {
     pub id_gen: Arc<SnowflakeGenerator>,
     pub auth_service: AuthService,
     pub guild_service: GuildService,
+    pub channel_service: ChannelService,
     pub message_service: MessageService,
     pub read_service: ReadService,
 }
@@ -35,16 +40,26 @@ impl AppState {
         let db = postgres::connect_lazy_from_env();
         let id_gen = Arc::new(SnowflakeGenerator::from_env());
         let user_repo = UserRepo::new(db.clone());
-        let guild_repo = GuildRepo::new();
+        let guild_repo = GuildRepo::new(db.clone());
+        let channel_repo = ChannelRepo::new(db.clone());
+        let member_repo = MemberRepo::new(db.clone());
+        let channel_seq_repo = ChannelSequenceRepo::new(db.clone());
         let message_repo = MessageRepo::new(db.clone());
         let read_state_repo = ReadStateRepo::new(db.clone());
         Self {
             db,
             id_gen: id_gen.clone(),
-            auth_service: AuthService::new(user_repo, id_gen),
+            auth_service: AuthService::new(user_repo, id_gen.clone()),
             guild_service: GuildService::new(guild_repo),
-            message_service: MessageService::new(message_repo),
-            read_service: ReadService::new(read_state_repo),
+            channel_service: ChannelService::new(channel_repo.clone(), member_repo.clone()),
+            message_service: MessageService::new(
+                message_repo,
+                channel_repo.clone(),
+                member_repo.clone(),
+                channel_seq_repo,
+                id_gen.clone(),
+            ),
+            read_service: ReadService::new(read_state_repo, channel_repo, member_repo),
         }
     }
 }

@@ -29,19 +29,18 @@
 当前代码仍是“第一版刚开始”的状态，但已有局部落地：
 
 - HTTP 入口已搭建；注册/登录已接入真实 DB（`sqlx` + `users` 表）
-- 其余 service/repo 仍以 mock 为主（如 guild/channel/message/read）
+- guild/channel/channel_members/read/message 已接入真实 DB（仍未引入 WS 主链路）
+- HTTP 已支持：guild 列表、频道列表/详情、频道成员加入/退出、消息发送/拉取、mark_read
 - WebSocket 层（`crates/app/src/ws`）是 skeleton
 - `protocol` 中已定义较多 op/event（含 resume/typing），但并未在业务层实现
-- migrations 已有雏形（`0001_init.sql`），更多表逻辑尚未接入业务
+- migrations 已有雏形（`0001_init.sql` + 后续增量迁移）
 
 ## AGENTS 文档关系
 
 - `AGENTS.md`：第一版总体设计与约束
-- `AGENTS-FIX1.md`：实现细则与补充规则
-- `AGENTS-FIX2.md`：第二版基础与一致性约束（最重要）
-- `AGENTS-PROTOCOL-V2.md`：协议演进与兼容性
-- `AGENTS-OPS.md`：部署、配置、监控、安全
-- `AGENTS-PHASE2.md`：二阶段特性引入规范
+- `AGENTS-PHASE1.md`：实现细则与补充规则
+- `AGENTS-PHASE2.md`：第二阶段设计与一致性约束（含协议演进 + 运维/部署/监控/安全）
+- `AGENTS-current.md`：当前进度与短期计划
 
 ---
 
@@ -128,7 +127,7 @@ crates/
 
 ---
 
-## MessageService 目标流程（尚未实现）
+## MessageService 目标流程
 
 `send_message` 目标流程：
 

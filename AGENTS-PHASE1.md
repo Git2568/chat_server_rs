@@ -16,7 +16,7 @@ sqlx
 - 不允许拼接 SQL 字符串
 - SQL 必须可编译期检查
 
-当前 `crates/app/src/repo` 仍是 mock，实现 DB 后按以上规范替换。
+`crates/app/src/repo` 已接入模块化 DB，后续在以上规范内完善覆盖率。
 
 ---
 
@@ -200,3 +200,52 @@ typing
 ```
 
 如需引入，必须显式 feature flag 控制。
+
+---
+
+# Phase 1 (MVP) 设计要点
+
+## 1 MVP 范围
+
+- 用户鉴权与 WebSocket 长连接
+- 文本消息发送 / 广播 / 历史拉取
+- 已读游标同步
+- 断线后重连 + fetch_history
+
+## 2 不实现（仅预留）
+
+- resume / ack / replay / outbox / delivery_seq
+- presence / typing
+- attachments
+- message edit / delete
+- 多节点 fanout
+
+## 3 MVP 协议实际支持
+
+- request：send_message / fetch_history / mark_read
+- event：message_created / read_updated
+- Client/Server envelope 不合并
+
+## 4 MessageService 流程
+
+1. 参数校验
+2. 频道访问权限
+3. message_dedup 幂等检查
+4. 事务写入 messages + message_dedup
+5. 返回 response + fanout 信息
+
+## 5 历史/已读策略
+
+- fetch_history：`seq_in_channel desc` 查询，返回前反转升序
+- mark_read：`greatest(old, new)`，单调递增
+
+## 6 心跳与状态机
+
+- Disconnected / Connecting / WaitingHello / Identifying / Ready / Closing / Closed
+- hello 下发 interval，client heartbeat，server heartbeat_ack
+
+## 7 Snowflake ID
+
+- 64-bit，41-bit timestamp + 10-bit worker_id + 12-bit sequence
+- 线程安全，回拨保守处理
+

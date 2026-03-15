@@ -24,7 +24,12 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/register", post(auth::register))
         .route("/api/login", post(auth::login))
         .route("/api/guilds", get(channel::list_guilds))
+        .route("/api/guilds/:id/channels", get(channel::list_guild_channels))
+        .route("/api/channels", get(channel::list_channels))
+        .route("/api/channels/:id", get(channel::get_channel))
         .route("/api/channels/:id/read", post(channel::mark_read))
-        .route("/api/channels/:id/messages", get(message::list_messages))
+        .route("/api/channels/:id/members", post(channel::join_channel))
+        .route("/api/channels/:id/members/leave", post(channel::leave_channel))
+        .route("/api/channels/:id/messages", get(message::list_messages).post(message::send_message))
         .with_state(state)
 }

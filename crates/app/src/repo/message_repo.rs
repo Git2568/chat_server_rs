@@ -4,7 +4,7 @@
 //! Summary: Message repository (Postgres).
 //! Comment: Keep SQL in repo layer only.
 
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 
 #[derive(Clone)]
 pub struct MessageRepo {
@@ -36,6 +36,10 @@ impl MessageRepo {
         Self { pool }
     }
 
+    pub async fn begin_tx(&self) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
     pub async fn list_by_channel(
         &self,
         channel_id: i64,
@@ -62,8 +66,92 @@ impl MessageRepo {
         Ok(records)
     }
 
-    pub async fn insert_message(
+    pub async fn get_by_id(
         &self,
+        message_id: i64,
+    ) -> Result<Option<MessageRecord>, sqlx::Error> {
+        let record = sqlx::query_as!(
+            MessageRecord,
+            r#"
+            SELECT id, channel_id, author_id, content, seq_in_channel
+            FROM messages
+            WHERE id = $1
+            "#,
+            message_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(record)
+    }
+
+    pub async fn find_dedup(
+        &self,
+        user_id: i64,
+        client_msg_id: &str,
+    ) -> Result<Option<i64>, sqlx::Error> {
+        let record = sqlx::query_scalar!(
+            r#"
+            SELECT message_id
+            FROM message_dedup
+            WHERE user_id = $1 AND client_msg_id = $2
+            "#,
+            user_id,
+            client_msg_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(record)
+    }
+
+    pub async fn find_dedup_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: i64,
+        client_msg_id: &str,
+    ) -> Result<Option<i64>, sqlx::Error> {
+        let record = sqlx::query_scalar!(
+            r#"
+            SELECT message_id
+            FROM message_dedup
+            WHERE user_id = $1 AND client_msg_id = $2
+            "#,
+            user_id,
+            client_msg_id
+        )
+        .fetch_optional(tx.as_mut())
+        .await?;
+
+        Ok(record)
+    }
+
+    pub async fn insert_dedup_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: i64,
+        client_msg_id: &str,
+        message_id: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            r#"
+            INSERT INTO message_dedup (user_id, client_msg_id, message_id)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (user_id, client_msg_id) DO NOTHING
+            "#,
+            user_id,
+            client_msg_id,
+            message_id
+        )
+        .execute(tx.as_mut())
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn insert_message_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
         msg: &MessageInsert,
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
@@ -87,7 +175,7 @@ impl MessageRepo {
             msg.reply_to_message_id,
             msg.seq_in_channel
         )
-        .execute(&self.pool)
+        .execute(tx.as_mut())
         .await?;
 
         Ok(())

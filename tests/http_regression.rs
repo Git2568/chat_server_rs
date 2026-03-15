@@ -18,7 +18,7 @@ async fn setup_env_and_db() -> PgPool {
 
 #[tokio::test]
 async fn http_regression_smoke() {
-    let _pool = setup_env_and_db().await;
+    let pool = setup_env_and_db().await;
     let state = app::default_state();
     let app = app::build_app(state);
 
@@ -52,7 +52,11 @@ async fn http_regression_smoke() {
     assert_eq!(response.status(), StatusCode::OK);
     let register: Value = read_json(response).await;
     let token = register["token"].as_str().unwrap_or("").to_string();
+    let user_id = register["user_id"].as_i64().unwrap_or(0);
     assert!(token.len() > 10);
+    assert!(user_id > 0);
+
+    seed_guild_and_channel(&pool, user_id).await;
 
     // POST /api/login
     let body = serde_json::json!({ "username": "alice", "password": "pw123456" }).to_string();
@@ -113,4 +117,42 @@ async fn read_json(response: axum::response::Response) -> Value {
         .await
         .expect("read body");
     serde_json::from_slice(&bytes).expect("json parse")
+}
+
+async fn seed_guild_and_channel(pool: &PgPool, user_id: i64) {
+    sqlx::query!(
+        r#"
+        INSERT INTO guilds (id, name, owner_user_id)
+        VALUES (1, 'example', $1)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        user_id
+    )
+    .execute(pool)
+    .await
+    .expect("insert guild");
+
+    sqlx::query!(
+        r#"
+        INSERT INTO guild_members (guild_id, user_id)
+        VALUES (1, $1)
+        ON CONFLICT (guild_id, user_id) DO NOTHING
+        "#,
+        user_id
+    )
+    .execute(pool)
+    .await
+    .expect("insert guild member");
+
+    sqlx::query!(
+        r#"
+        INSERT INTO channels (id, guild_id, name, channel_type, created_by)
+        VALUES (1, 1, 'general', 1, $1)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        user_id
+    )
+    .execute(pool)
+    .await
+    .expect("insert channel");
 }

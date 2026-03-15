@@ -1,1059 +1,635 @@
 # AGENTS-PHASE2.md
 
-## 文档目标
+## 目的
 
-本文件定义项目 **第二阶段（Phase 2）特性引入规范**。
+本文件补充 **并发一致性与重复消息防护规范**。
 
-第一阶段（MVP）已经明确：系统只提供稳定、清晰、边界明确的聊天底座。根据 `AGENTS.md`，第一版恢复策略仅包括：
+实时聊天系统最常见的问题不是功能缺失，而是：
 
-- 重连
-- 重新 identify
-- 重新 fetch_history
-- 客户端基于 `client_msg_id` 去重
+* 消息重复
+* 消息乱序
+* reconnect 后 UI 混乱
+* 多端同步冲突
+* 广播与数据库状态不一致
 
-第二阶段的目标，不是推翻第一版，而是在 **不破坏 MVP 主路径** 的前提下，正式引入更强的实时性、一致性和扩展能力，包括：
-
-- resume / ack
-- outbox / delivery_seq
-- presence
-- typing
-- attachments
-- 多节点广播
-- 更强的 reconnect 恢复能力
-- 更明确的事件一致性与客户端降级规则
+本文件规定 **必须遵守的并发与一致性规则**。
 
 ---
 
-# 1 Phase 2 总原则
+# 一、消息重复来源与规避策略
 
-## 1.1 不破坏 MVP
+聊天室系统中消息重复通常来自以下六种来源：
 
-第二阶段所有能力必须遵守：
+1. 用户重复点击发送
+2. 客户端网络重试
+3. 客户端重连补发
+4. WebSocket response 丢失
+5. 服务端重试机制
+6. 多连接同时发送
 
-- 第一版客户端仍可连接第二阶段服务端
-- 未开启 Phase 2 特性的部署仍可按 MVP 模式运行
-- 不允许把二阶段复杂度强行混入第一版核心路径
-- 所有 Phase 2 能力必须通过 **显式开关** 或 **协议能力协商** 启用
+## 1.1 必须使用 client_msg_id
 
----
+所有发送消息请求必须包含：
 
-## 1.2 引入顺序必须渐进
-
-第二阶段特性不允许一次性整体上线，必须分批引入：
-
-1. 协议能力协商
-2. resume / ack
-3. outbox / delivery_seq
-4. presence / typing
-5. attachments
-6. 多节点广播
-7. 事件精确恢复与补发优化
-
----
-
-## 1.3 复杂行为必须数据化
-
-第二阶段允许更复杂的行为，但必须仍然符合：
-
-```text
-gateway -> service -> repository
+```
+client_msg_id
 ```
 
-禁止：
-gateway 临时拼业务状态
-service 直接持有 socket
-repository 自行决定投递语义
-多节点广播逻辑散落在 ws handler 中
+要求：
 
-## 1.4 必须允许降级
-
-所有 Phase 2 特性都必须允许：
-
-- 客户端不支持时降级
-- 服务端未开启时降级
-- 运行时异常时回退到第一版恢复策略
-
-Phase 2 的设计目标不是“所有高级特性永远可用”，而是：
-在高级能力可用时增强体验，在不可用时仍保持 MVP 可运行。
-
-# 2 Phase 2 能力总览
-
-第二阶段将正式引入以下能力：
-
-能力	是否持久化	是否必须	说明
-resume	否 / 部分会话状态	是	断线恢复连接上下文
-ack	否 / 可持久化游标	是	客户端确认接收事件
-delivery_seq	是	是	事件投递序列
-outbox	是	是	用户级或会话级待投递事件存储
-presence	否 / 可选轻持久化	否	在线状态
-typing	否	否	临时打字提示
-attachments	是	否	附件元数据与对象存储
-多节点广播	是	是	多 gateway 一致投递
-replay	是	是	基于 delivery_seq 的补发
-
-# 3 协议演进总规范
-
-## 3.1 必须通过能力协商启用
-
-客户端与服务端在 hello / ready 阶段必须协商能力，而不是直接假设对方支持 Phase 2。
+* 由客户端生成 UUID
+* 同一条消息重试必须使用同一个 client_msg_id
 
 示例：
-``` json
+
+```json
 {
-  "op": "hello",
+  "op": "request",
+  "event": "send_message",
   "data": {
-    "heartbeat_interval": 30000,
-    "protocol_version": 2,
-    "capabilities": [
-      "resume",
-      "ack",
-      "delivery_seq",
-      "presence",
-      "typing"
-    ]
+    "channel_id": 10,
+    "content": "hello",
+    "client_msg_id": "uuid"
   }
 }
 ```
-客户端 identify / resume 可带上自身能力：
-``` json
-{
-  "op": "identify",
-  "data": {
-    "token": "jwt-or-session-token",
-    "client_capabilities": [
-      "resume",
-      "ack",
-      "delivery_seq"
-    ]
-  }
-}
-```
-最终启用能力以 双方交集 为准。
-
-## 3.2 协议版本与能力分离
-
-第二阶段要求：
-
-- protocol_version 表示 envelope / 主协议版本
-- capabilities 表示可选高级能力
-
-禁止把所有新功能都绑定到一次大版本升级。
-
-例如：
-
-- protocol_version = 2
-- 但某个部署可以只开启 resume + ack
-- 不开启 attachments
-
-## 3.3 未协商成功即视为不支持
-
-如果客户端没有声明某能力，服务端必须默认：
-
-不使用该能力
-
-不下发依赖该能力的协议字段
-
-必要时自动退回 MVP 模式
-
-# 4 resume / ack 正式引入规范
-## 4.1 引入目标
-
-第一版恢复策略是：
-``` plaintext
-disconnect -> reconnect -> identify -> fetch_history
-```
-第二阶段要升级为：
-``` plaintext
-disconnect -> reconnect -> resume -> replay missed events
-```
-目标：
-
-- 减少重连后全量历史拉取
-- 降低重复展示 / 闪烁
-- 提高实时事件连续性
-
-## 4.2 session_id 正式化
-
-第二阶段必须引入 session_id。
-
-要求：
-
-- 每个逻辑会话分配唯一 session_id
-- session_id 必须可用于 resume
-- 会话必须与 user_id 绑定
-- 会话应记录最近 ack 的 delivery_seq
-
-建议字段：
-
-- session_id
-- user_id
-- created_at
-- last_seen_at
-- last_acked_delivery_seq
-- expires_at
-
-## 4.3 delivery_seq 正式化
-
-第二阶段必须定义 delivery_seq。
-
-规则
-
-delivery_seq 用于 事件投递顺序
-- 必须单调递增
-- 必须有明确作用域
-- 推荐作用域：per session
-- 不建议使用全局单一 delivery_seq 作为第一实现
-
-原因
-
-使用 per-session delivery_seq 更容易：
-- resume
-- replay
-- 多节点广播
-- 控制 buffer 大小
-- 降低全局顺序竞争
-
-## 4.4 ack 语义
-
-客户端收到事件后，应通过 ack 明确确认自己已经接收到某个 delivery_seq。
-
-示例：
-``` json
-{
-  "op": "ack",
-  "data": {
-    "delivery_seq": 12345
-  }
-}
-```
-语义要求：
-
-- ack 表示：客户端已收到并可认为已处理 <= delivery_seq 的所有事件
-- ack 必须单调递增
-- 服务端不得因乱序 ack 导致游标回退
-- 服务端可用 greatest(old, new) 更新会话 ack 状态
-
-## 4.5 resume 语义
-
-客户端重连后发送：
-
-{
-  "op": "resume",
-  "data": {
-    "session_id": "uuid",
-    "last_acked_delivery_seq": 12345
-  }
-}
-
-服务端流程必须为：
-
-1.校验 session_id
-2.校验会话归属用户
-3.判断会话是否过期
-4.判断 replay buffer / outbox 是否仍可提供缺失事件
-5.若可恢复，则 replay (12345, latest] 区间事件
-6.恢复成功后返回 resumed
-
-若无法恢复：
-
-- 返回明确错误码
-- 指示客户端退回 identify + fetch_history
-
-## 4.6 resume 失败回退要求
-
-resume 失败时客户端必须退回 MVP 路径：
-``` plaintext
-reconnect
--> identify
--> ready
--> fetch_history
--> client dedup
-```
-禁止：
-
-- resume 失败后客户端继续以旧 session 强行发送 ack
-- 服务端 silently ignore resume failure
-
-必须返回显式错误，如：
-
-- RESUME_SESSION_NOT_FOUND
-- RESUME_SESSION_EXPIRED
-- RESUME_GAP_TOO_LARGE
-- RESUME_NOT_SUPPORTED
-
-# 5 outbox / delivery_seq 正式引入规范
-## 5.1 为什么需要 outbox
-
-第一版中，“写库成功”代表消息存在，但“广播不保证必达”。恢复依赖客户端重连后补拉历史。
-
-第二阶段若要支持：
-
-- resume
-- ack
-- replay
-- 精确补发
-- 多节点一致投递
-
-则必须引入可恢复的投递数据源。
-
-这个数据源就是：
-- 用户级 outbox
-- 会话级 outbox
-- 或等价的可重放事件日志
-
-## 5.2 outbox 的职责
-
-outbox 的职责不是保存业务真相，而是保存 需要投递给客户端的事件。
-
-必须明确区分：
-
-- messages：业务事实
-- outbox events：投递事实
-
-## 5.3 推荐模型
-
-推荐引入：
-
-方案 A：user_outbox
-(user_id, delivery_seq) -> event
-
-优点：
-
-- 多设备共享用户投递流
-- 多节点 replay 简单
-
-缺点：
-
-- 多会话 ack 复杂
-
-方案 B：session_outbox
-(session_id, delivery_seq) -> event
-
-优点：
-
-- resume 语义自然
-- ack 逻辑简单
-
-缺点：
-
-- 多 session fanout 成本更高
-
-方案 C：hybrid（推荐长期方案）
-
-- 业务事件先进入用户级 event log
-- 投递到 session 时映射成 session delivery_seq
-
-这最灵活，但实现复杂度更高。
-第二阶段初版建议先做 session_outbox 或 user_outbox 之一，不建议一步到位 hybrid。
-
-## 5.4 最小可行建议
-
-第二阶段第一实现建议：
-
-- 先用 session_outbox
-- 每个在线 session 有自己的 delivery_seq
-- 每个需要 replay 的事件都写入 session replay buffer / 持久层
-
-这样最容易保证：
-
-- ack
-- resume
-- replay
-- 多端不互相污染
-
-## 5.5 outbox 事件内容要求
-
-outbox 事件必须包含：
-
-- delivery_seq
-- session_id / user_id
-- event_type
-- payload
-- created_at
-
-可选包含：
-
-- guild_id
-- channel_id
-- message_id
-- trace_id
-- req_id
-
-要求：
-
-- payload 必须是稳定 schema
-- event_type 不得依赖临时逻辑字符串拼接
-- replay 时必须按 delivery_seq 顺序输出
-
-## 5.6 持久化要求
-
-outbox / replay buffer 可以采用两级结构：
-
-短期缓存层
-
-- 内存 ring buffer
-- 低延迟
-- 适合短时断线恢复
-
-持久层
-
-- PostgreSQL
-- Redis Stream
-- Kafka / NATS JetStream（仅当明确进入更大规模架构）
-
-第二阶段基础版推荐：
-
-- 先以内存 + PostgreSQL 实现
-- 不要一开始把 Kafka 作为唯一真相来源
-
-# 6 presence 正式引入规范
-## 6.1 presence 是软状态
-
-presence 不是业务真相，不要求强一致持久化。
-
-presence 的目标：
-
-- 显示用户在线状态
-- 提供更好的聊天体验
-
-不应让 presence 影响：
-
-- 权限判断
-- 消息写入真相
-- 已读真相
-- 历史消息真相
-
-## 6.2 状态集合
-
-推荐状态：
-
-- online
-- idle
-- offline
-
-可后续扩展：
-
-- dnd
-- invisible
-
-## 6.3 状态来源
-
-presence 可以基于：
-
-- 活跃 websocket 连接
-- 最近 heartbeat
-- 最近用户操作时间
-
-建议规则：
-
-- 至少一个活跃 session -> online
-- 长时间无交互但连接仍在 -> idle
-- 全部连接断开 -> offline
-
-## 6.4 广播规则
-
-presence_update 应为轻量广播事件：
-
-{
-  "op": "event",
-  "event": "presence_update",
-  "data": {
-    "user_id": 42,
-    "status": "online",
-    "updated_at": "2026-03-13T10:00:00Z"
-  }
-}
-
-必须保证：
-
-- presence 变化不会冲击主消息链路
-- 不要求 replay 全量 presence 历史
-- resume 时可只下发当前快照而非所有变更历史
-
-## 6.5 多节点 presence
-
-多节点情况下必须统一“在线判定”来源。
-
-建议：
-
-- 以共享 presence store 维护用户在线计数或 session 状态
-- gateway 本地只负责上报本节点 session 生命周期
-
-禁止：
-
-- 仅靠单节点内存推断全局用户在线状态
-
-# 7 typing 正式引入规范
-## 7.1 typing 是纯临时信号
-
-typing 事件：
-
-- 不持久化
-- 不进入历史消息
-- 默认不 replay
-- 超时自动失效
-
-## 7.2 基本事件
-
-引入：
-
-- typing_start
-- 可选 typing_stop
-
-更推荐实现：
-
-- 只发 typing_start
-- 客户端本地 3~8 秒自动超时隐藏
-
-这样比强依赖 typing_stop 更稳健。
-
-## 7.3 typing 防刷要求
-
-typing 必须限频。
-
-建议：
-
-- 同用户同频道 2~5 秒内最多广播一次
-- 客户端也应本地去重
-
-禁止：
-
-- 每次按键都转化为 typing 广播
-
-## 7.4 typing 不得污染恢复逻辑
-
-typing 不属于必须恢复的事件。
-resume / replay 时：
-
-- 默认不 replay typing
-- 允许恢复后重新采样当前 typing 状态
-- 或完全忽略
-
-# 8 attachments 正式引入规范
-## 8.1 附件与消息解耦
-
-attachments 正式引入时，必须把：
-
-- 文件上传
-- 消息创建
-- 附件元数据写入
-
-明确拆开。
-
-禁止第一版式“消息包里直接塞大二进制”。
-
-## 8.2 推荐流程
-
-推荐三步流程：
-
-1.客户端请求上传凭证 / upload slot
-2.客户端将文件传到对象存储
-3.客户端发送 send_message，其中附带 attachment metadata
-
-这样消息写库时只保存：
-
-- attachment_id
-- file_name
-- mime_type
-- size
-- object_key / url
-- hash（可选）
-
-## 8.3 必须有附件状态机
-
-附件至少应有状态：
-
-- pending
-- uploaded
-- linked
-- failed
-- deleted
-
-避免出现：
-
-- 文件上传成功但消息未发送
-- 消息发送成功但附件元数据不存在
-- 孤儿附件无法清理
-
-## 8.4 消息与附件事务边界
-
-消息与附件不一定能在同一物理事务里完成，因此必须定义一致性规则：
-
-推荐
-
-- 上传完成后附件状态为 uploaded
-- 发送消息时在 DB 事务里把附件与 message 绑定成 linked
-
-若消息发送失败：
-
-- 附件保留为 uploaded
-- 后台清理未绑定超时附件
-
-## 8.5 安全要求
-
-attachments 必须引入：
-
-- mime/type 校验
-- size 限制
-- 扩展名校验
-- 病毒扫描（如进入生产）
-- 受控下载 URL 或签名 URL
-
-禁止：
-
-- 客户端直接信任任意 URL
-- 服务端把任意文件路径暴露给客户端
-
-# 9 多节点广播正式引入规范
-## 9.1 为什么 MVP 不适合直接多节点
-
-第一版 gateway/hub 是单进程模型：
-
-内存连接表
-
-本地 fanout
-
-失败依赖重连补历史
-
-这对 MVP 足够，但多节点后会出现：
-
-用户连接分散在不同 gateway
-
-本地 hub 无法得知其他节点在线连接
-
-广播无法只靠单节点内存完成
-
-因此 Phase 2 必须正式定义跨节点广播路径。
-
-## 9.2 多节点广播的基本原则
-
-多节点广播必须拆分为：
-
-业务真相写入
-
-目标受众解析
-
-跨节点 fanout 分发
-
-目标节点本地投递
-
-ack / replay 追踪
-
-禁止把“写库 + 跨节点广播 + 本地 socket 推送”全部塞在同一个 ws handler 里。
-
-## 9.3 推荐架构
-
-推荐逻辑链路：
-
-gateway -> service -> repository(transaction commit)
--> event publisher
--> fanout bus
--> target gateway node
--> local session delivery
-service 层职责
-
-产出领域事件 / fanout descriptor
-
-fanout bus 职责
-
-跨节点传递投递任务
-
-gateway node 职责
-
-只负责把任务转换为 session delivery
-
-## 9.4 广播总线选择
-
-Phase 2 不强制唯一中间件，但应按规模分层：
-
-小规模
-
-- PostgreSQL NOTIFY/LISTEN
-- Redis Pub/Sub
-
-中规模
-
-- Redis Stream
-- NATS
-
-大规模
-
-- Kafka
-- JetStream
-- 专门 event bus
-
-要求：
-
-选择何种总线不应改变协议层语义
-
-协议层只关心 delivery / replay / ack
-
-## 9.5 多节点下的 session 归属
-
-必须引入：
-
-- session_id -> gateway_node_id
-- 或 conn_id -> gateway_node_id
-
-网关节点应在连接建立、断开时注册 / 注销自身拥有的 session。
-
-多节点广播时只将投递任务交给持有目标 session 的节点。
-
-## 9.6 多节点与 replay 的关系
-
-多节点后 resume 必须不依赖“原节点还活着”。
-
-因此 replay 数据不能只存在单节点内存。
-
-至少要满足其一：
-
-- replay buffer 持久化
-- session outbox 存储在共享存储
-- 用户 outbox 可被任意节点读取
-
----
- 
-# 10 read cursor 与 Phase 2 的关系
-
-read cursor 在 MVP 中已经存在，Phase 2 不改变其业务真相。
-
-但 Phase 2 要求更明确地区分：
-
-last_read_seq：业务已读真相
-
-last_acked_delivery_seq：客户端事件接收真相
-
-二者不能混用。
-
-说明
-
-- 用户看到某条消息，并不等于它一定已经 mark_read
-- 客户端 ack 某个 event，也不等于它一定要更新 read cursor
-
-因此：
-
-- ack 不得自动推进 read cursor
-- read cursor 仍由显式 mark_read 或等价操作维护
-
-# 11 一致性要求
-## 11.1 业务真相优先于投递真相
-
-必须始终遵守：
-
-- messages 是业务真相
-- read_cursors 是业务真相
-- outbox / replay 是投递真相
-
-业务真相与投递真相不一致时：
-
-- 以业务真相为准
-- 客户端可通过 replay / fetch_history 补偿
-
-## 11.2 广播失败不允许回滚业务事务
-
-第二阶段仍不建议把“广播是否成功”纳入消息事务提交条件。
-
-推荐语义：
-
-- 消息写入成功 -> 业务成功
-- 投递由 outbox / bus / replay 机制保证尽力送达或可恢复
-
-## 11.3 replay 与历史拉取并存
-
-即便有 replay，仍必须保留 fetch_history。
-
-原因：
-
-- replay buffer 有范围限制
-- 客户端可能长时间离线
-- session 可能过期
-- 历史消息恢复不能依赖 replay 单一路径
-
-最终恢复策略是双层的：
-
-快路径
-resume + replay
-
-慢路径
-identify + fetch_history
-
-# 12 客户端正式配合规范
-## 12.1 客户端必须维护的状态
-
-Phase 2 客户端必须维护：
-
-- session_id
-- last_acked_delivery_seq
-- pending_messages_by_client_msg_id
-- last_read_seq_by_channel
-
-## 12.2 客户端 reconnect 策略
-
-建议：
-
-1.连接建立
-2.收到 hello
-3.若本地有有效 session 且服务端支持 resume
-- 先尝试 resume
-
-4.若 resume 失败
-- 回退 identify
-5.ready/resumed 后继续正常流
-
-## 12.3 客户端去重策略仍必须保留
-
-即使进入 Phase 2，客户端仍必须基于以下信息做去重：
-
-- client_msg_id
-- message_id
-- seq_in_channel
-- delivery_seq（用于 event 级别去重，可选）
-
-因为以下情况仍可能出现：
-
-- replay 与 fetch_history 重叠
-- reconnect 期间重复收到 message_created
-- 多设备同步时事件顺序抖动
 
 ---
 
-# 13 服务端存储建议
-## 13.1 推荐新增表
+## 1.2 message_dedup 表必须存在
 
-Phase 2 可新增：
-
-- sessions
-- session_outbox
-- user_presence
-- attachments
-- attachment_uploads
-- gateway_nodes
-- gateway_sessions
-- event_replay_checkpoints
-
-具体落地可按实现调整，但语义必须清晰。
-
-## 13.2 session_outbox 示例字段
-
-建议字段：
-
-- session_id
-- delivery_seq
-- event_type
-- payload_json
-- created_at
-- expires_at
+```
+message_dedup
+(user_id, client_msg_id)
+```
 
 唯一约束：
 
-(session_id, delivery_seq)
-
-索引建议：
-
-(session_id, delivery_seq asc)
-
-expires_at
-
-## 13.3 presence 存储建议
-
-若需要共享 presence，可维护：
-
-- user_id
-- online_sessions
-- status
-- last_active_at
-- updated_at
-
-但 presence 不宜设计成高写放大、强事务压力的核心表。
-
-# 14 错误码扩展规范
-
-Phase 2 推荐新增错误码空间：
-
-## 14.1 41xx resume / ack
-
-- 4101 RESUME_NOT_SUPPORTED
-- 4102 RESUME_SESSION_NOT_FOUND
-- 4103 RESUME_SESSION_EXPIRED
-- 4104 RESUME_GAP_TOO_LARGE
-- 4105 INVALID_ACK_SEQUENCE
-
-## 14.2 42xx attachments
-
-- 4201 ATTACHMENT_TOO_LARGE
-- 4202 ATTACHMENT_TYPE_NOT_ALLOWED
-- 4203 ATTACHMENT_UPLOAD_NOT_FOUND
-- 4204 ATTACHMENT_NOT_UPLOADED
-- 4205 ATTACHMENT_LINK_FAILED
-
-## 14.3 43xx presence / typing
-
-- 4301 PRESENCE_NOT_SUPPORTED
-- 4302 TYPING_RATE_LIMITED
-
-## 14.4 44xx cluster / delivery
-
-- 4401 DELIVERY_NOT_AVAILABLE
-- 4402 GATEWAY_NODE_UNAVAILABLE
-- 4403 REPLAY_STORE_UNAVAILABLE
-
----
-
-# 15 负载与容量约束
-
-随着 Phase 2 引入更多事件类型，必须定义容量边界。
-
-## 15.1 普通文本消息
-
-内容长度上限：按业务规则
-
-单 envelope payload：建议 <= 16 KB
-
-## 15.2 typing / presence
-
-必须保持小 payload
-
-单事件建议 <= 1 KB
-
-## 15.3 attachments metadata
-
-单消息 attachment metadata 建议 <= 16 KB
-
-单 attachment 元数据建议控制在 1 KB 以内
-
-## 15.4 replay 批量返回
-
-单次 replay 事件数必须限制
-
-建议每批 100~500 条
-
-超过则分页 replay 或回退 fetch_history
-
-# 16 发布顺序建议
-
-Phase 2 建议按以下顺序发布：
-
-### 阶段 2.1
-
-协议能力协商
-
-session_id
-
-ack / delivery_seq 基础字段
-
-单节点 replay buffer
-
-### 阶段 2.2
-
-resume
-
-replay
-
-ack 持久化
-
-session_outbox
-
-### 阶段 2.3
-
-presence
-
-typing
-
-客户端降级完备
-
-### 阶段 2.4
-
-attachments
-
-对象存储接入
-
-附件状态机
-
-### 阶段 2.5
-
-多节点 session 注册
-
-多节点广播
-
-共享 replay / outbox 存储
-
-### 阶段 2.6
-
-更高级的事件精确补发
-
-用户级 outbox / 混合模型
-
-更复杂的 QoS 与可观测性
-
----
-
-# 17 明确禁止事项
-
-进入 Phase 2 后，仍然禁止以下做法：
-
-- 没有能力协商就默认启用 resume
-- ack 与 read cursor 混用
-- presence 持久化成强一致业务真相
-- typing 进入历史消息
-- 附件直接塞进 websocket payload
-- replay 数据只保留在某个单节点内存却宣称可多节点恢复
-- service 层直接操作 socket
-- gateway 层直接写复杂业务判断
-- 通过前端“看起来没问题”替代协议级正确性
-
-# 18 与 MVP 的关系总结
-
-第一版的核心恢复策略：
-``` plaintext
-重连
--> identify
--> fetch_history
--> 客户端去重
 ```
-第二阶段正式引入后，恢复策略升级为：
-``` plaintext
-优先：
-reconnect
--> resume
--> replay
--> ack continue
+PRIMARY KEY (user_id, client_msg_id)
+```
 
-失败时回退：
+流程：
+
+1. send_message 请求进入 service
+2. 查询 message_dedup
+3. 如果存在：
+
+   * 直接返回原 message_id
+   * 不再写 messages
+4. 如果不存在：
+
+   * 创建消息
+   * 写入 message_dedup
+
+这样可以保证 **服务端幂等**。
+
+---
+
+# 二、seq_in_channel 一致性
+
+## 2.1 seq 必须由服务器分配
+
+客户端绝不能提供 seq。
+
+唯一合法来源：
+
+```
+channel_sequences
+```
+
+---
+
+## 2.2 seq 分配必须在事务内
+
+正确流程：
+
+```
+BEGIN
+update channel_sequences
+set next_seq = next_seq + 1
+returning next_seq
+insert messages
+COMMIT
+```
+
+必须保证：
+
+* seq 与 message 写入同一事务
+
+禁止：
+
+* 先获取 seq 再写库
+* seq 在应用内自增
+
+---
+
+## 2.3 messages 必须有唯一约束
+
+```
+UNIQUE(channel_id, seq_in_channel)
+```
+
+作用：
+
+* 防止并发错误
+* 防止序号冲突
+
+---
+
+# 三、广播与数据库一致性
+
+## 3.1 原则
+
+聊天室必须遵守：
+
+```
+数据库成功 = 消息存在
+```
+
+广播只是实时优化。
+
+系统不能依赖广播作为唯一消息来源。
+
+---
+
+## 3.2 正确流程
+
+```
+1 写入数据库
+2 提交事务
+3 查询目标用户
+4 执行广播
+```
+
+禁止：
+
+```
+先广播
+再写数据库
+```
+
+否则会出现：
+
+* 客户端看到消息
+* 数据库却没有记录
+
+---
+
+## 3.3 广播失败处理
+
+如果广播失败：
+
+允许行为：
+
+* 忽略
+* 记录日志
+
+恢复机制：
+
+```
+reconnect + fetch_history
+```
+
+第一版不实现 replay。
+
+---
+
+# 四、reconnect 一致性
+
+客户端重连时必须执行：
+
+```
 identify
--> fetch_history
--> client dedup
+fetch_history
 ```
-这意味着：
 
-Phase 2 提供更好的实时一致性
+服务端必须允许：
 
-但 MVP 路径依然必须保留
+```
+重复 fetch_history
+```
 
-所有高级能力都必须可禁用、可降级、可回退
+客户端负责：
+
+* 根据 message_id 去重
 
 ---
 
-# 19 一句话约束
+## 4.1 reconnect 后可能发生
 
-第二阶段的目标不是“把 Discord/Slack 的所有高级机制一次性塞进现有代码”，而是：
+```
+客户端
+ ├ 已显示消息
+ └ 又收到历史消息
+```
 
-在不破坏 MVP 清晰边界的前提下，把恢复、投递、一致性和扩展能力逐步正规化。
+解决方式：
 
+客户端使用：
 
+```
+message_id
+```
 
+去重。
 
+---
 
+# 五、多连接用户同步
 
+一个用户可能有多个连接：
 
+```
+Desktop
+Mobile
+Web
+```
 
+规则：
 
+广播必须发送到：
 
+```
+user_id -> 所有 conn_id
+```
 
+---
 
+## 5.1 read_cursor 更新
 
+多个设备可能同时 mark_read。
 
+更新 SQL 必须使用：
 
+```
+greatest(old_seq, new_seq)
+```
 
+示例：
 
+```sql
+update read_cursors
+set last_read_seq = greatest(last_read_seq, $1)
+```
 
+这样可以防止：
+
+```
+已读回退
+```
+
+---
+
+# 六、消息乱序防护
+
+聊天室 UI 只允许按：
+
+```
+seq_in_channel
+```
+
+排序。
+
+禁止按：
+
+* message_id
+* created_at
+
+因为：
+
+```
+时间戳可能不严格单调
+```
+
+---
+
+# 七、fetch_history 一致性
+
+历史消息查询必须：
+
+```
+order by seq_in_channel desc
+```
+
+返回给客户端前：
+
+```
+reverse
+```
+
+这样客户端可以直接 append。
+
+---
+
+# 八、并发修改规则
+
+必须遵守：
+
+| 对象            | 唯一写入位置              |
+| ------------- | ------------------- |
+| Connection 状态 | Connection Actor    |
+| 在线连接表         | Gateway Hub         |
+| 消息 seq        | MessageService + DB |
+| read_cursor   | ReadService         |
+
+禁止跨模块修改。
+
+---
+
+# 九、服务端重启恢复
+
+服务端重启后：
+
+允许丢失：
+
+* 在线连接
+* in-memory 状态
+
+不允许丢失：
+
+* messages
+* seq_in_channel
+* read_cursors
+
+恢复方式：
+
+```
+客户端 reconnect
+fetch_history
+```
+
+---
+
+# 十、消息最终一致性模型
+
+系统采用：
+
+```
+DB 强一致
+广播 最终一致
+客户端 去重
+```
+
+因此必须保证：
+
+* message_id 全局唯一
+* seq_in_channel 单调
+
+---
+
+# 十一、日志必须记录
+
+以下事件必须记录：
+
+* message_created
+* message_dedup_hit
+* broadcast_failure
+* reconnect
+
+日志必须包含：
+
+```
+user_id
+channel_id
+message_id
+seq_in_channel
+req_id
+```
+
+---
+
+# 十二、严禁破坏的系统不变量
+
+以下规则属于 **系统不变量**：
+
+1. message_id 全局唯一
+2. seq_in_channel 单调递增
+3. (channel_id, seq_in_channel) 唯一
+4. read_cursor 不允许回退
+5. message_dedup 保证幂等
+
+任何代码修改不得破坏以上规则。
+
+---
+
+# Phase 2 设计与协议 V2
+
+## 1 总原则
+
+- 不破坏 MVP 兼容性
+- 能力协商启用，不默认开启
+- 可降级、可回退
+
+## 2 能力清单（Phase 2）
+
+- resume / ack / delivery_seq / replay
+- outbox
+- presence / typing
+- attachments
+- 多节点 fanout
+
+## 3 能力协商
+
+- hello/ready 阶段协商 capabilities
+- 协议版本与能力分离
+- 未协商成功即视为不支持
+
+## 4 resume / ack / replay 语义
+
+- resume 需 session_id
+- ack 单调递增，使用 greatest(old, new)
+- replay 仅在 buffer 有效期内
+- resume 失败需明确错误码并回退到 identify + fetch_history
+
+## 5 delivery_seq 约束
+
+- per-session 单调递增
+- 不建议全局 delivery_seq
+
+## 6 outbox 方向
+
+- user_outbox 或 session_outbox
+- 业务事实与投递事实分离
+- replay 依赖 outbox
+
+## 7 presence / typing
+
+- presence 为软状态
+- typing 不持久化、不 replay
+
+## 8 attachments
+
+- 上传与消息创建解耦
+- 需要附件状态机
+- 限制大小与类型
+
+## 9 多节点 fanout
+
+- 先写库，再跨节点投递
+- replay 数据不可仅存单节点内存
+
+## 10 错误码扩展建议
+
+- 41xx resume/ack
+- 42xx attachments
+- 43xx presence/typing
+- 44xx cluster/delivery
+
+---
+
+# Protocol V2 要点（WebSocket）
+
+## 1 Envelope V2
+
+- `v` 字段标识协议版本
+- 保留 `ClientEnvelope` / `ServerEnvelope` 分离
+- 新字段：`delivery_seq`、`session_id`
+
+## 2 新增 op
+
+- client -> server：`resume`、`ack`
+- server -> client：`resumed`、`replay`
+
+## 3 Session
+
+- identify 成功返回 `session_id`
+- client 保存 `session_id` 与 `last_delivery_seq`
+
+## 4 Replay
+
+- `last_delivery_seq < current` 触发 replay
+- replay 按 `delivery_seq` 升序
+
+## 5 降级策略
+
+- client 不支持 V2：禁用 resume/ack/replay
+- server 不支持 V2：仅使用 V1 行为
+
+---
+
+# 项目后期与完成后（运维/部署/监控/安全）
+
+以下内容属于 **项目后期与完成后** 的计划，MVP 与 Phase 1 不引入。
+
+## 运维与部署（细化）
+
+- 环境分层：`dev / staging / prod`，严格配置隔离
+- 配置管理：环境变量 + 配置文件（禁止把密钥入库/入 Git）
+- 密钥管理：定期轮换、权限最小化、审计可追踪
+- 数据库迁移：先备份再迁移，失败可回滚
+- 发布策略：灰度/蓝绿发布，可快速回退
+- 备份策略：全量 + 增量，定期演练恢复
+- 资源规划：CPU/内存/连接数容量预估，提前压测
+
+## 监控与告警（细化）
+
+- 指标：
+  - HTTP：QPS、P99 延迟、5xx/4xx 比例
+  - WS：在线连接数、断线率、重连率
+  - DB：连接池占用、慢查询、事务耗时
+  - 业务：message_dedup 命中率、send_message 失败率
+- 日志：
+  - 结构化日志，包含 `req_id/user_id/channel_id/message_id/seq_in_channel`
+  - 日志分级与采样策略（避免刷屏）
+- 告警：
+  - 延迟异常、错误率突增、DB 连接池耗尽
+  - 关键表写入失败或迁移失败
+- 可视化：关键看板（实时流量、错误、连接、DB）
+
+## 安全（细化）
+
+- 身份与权限：
+  - JWT 过期与刷新策略
+  - 最小权限数据库账号（分读写）
+- 访问控制：
+  - IP/用户维度的速率限制
+  - 重要接口审计日志
+- 数据保护：
+  - 敏感字段脱敏
+  - 备份数据加密
+- 安全运营：
+  - 异常行为检测
+  - 安全事件响应预案
+
+## 可能用到的软件（按先后顺序与必要性）
+
+1. PostgreSQL（自建或云托管）。必要性：必需。阶段：上线前。
+2. Docker 或 Docker Compose（择一）。必要性：强烈建议。阶段：内测到生产过渡。
+3. 反向代理/网关：Nginx 或 Caddy（择一）。必要性：强烈建议。阶段：对外提供服务前。
+4. Prometheus + Grafana。必要性：建议。阶段：开始承载真实用户前。
+5. 结构化日志方案：Loki 或 ELK（择一）。必要性：建议。阶段：开始承载真实用户前。
+6. Alertmanager。必要性：建议。阶段：开始承载真实用户前。
+7. 密钥管理：Vault 或云厂商 Secrets Manager（择一）。必要性：建议。阶段：进入生产环境后。
+8. Kubernetes 或 Envoy（择一）。必要性：按规模可选。阶段：多节点与高可用需求出现后。
+
+## 按部署范围的必要操作与组件
+
+1. 单机测试部署
+- 必要操作：本地运行、基础配置、数据库初始化、基础日志
+- 可能用到的软件：PostgreSQL、本地日志查看工具
+
+2. 局域网联机部署
+- 必要操作：内网可访问的服务启动、固定端口、基础权限与防火墙策略
+- 可能用到的软件：PostgreSQL、Nginx/Caddy（反向代理）、Docker 或 Docker Compose
+
+3. 公网联机部署
+- 必要操作：域名与证书、TLS、限流、基础告警、日志留存
+- 可能用到的软件：Nginx/Caddy、Prometheus + Grafana、Loki/ELK、Alertmanager
+
+4. 分布式部署
+- 必要操作：多节点扩展、滚动发布、服务发现、集中配置与密钥管理
+- 可能用到的软件：Kubernetes、Envoy（或云厂商负载均衡）、Vault/Secrets Manager
+
+## 可执行清单（按部署范围）
+
+说明：`aa.md` 表格中出现的验收项必须严格使用其“你设定的目标”值；未出现在 `aa.md` 的量化指标保持本清单中的数值要求。
+
+单机测试部署
+- 初始化数据库并执行迁移
+- 验收标准/输出物：`sqlx migrate run` 成功；关键表（users/guilds/channels/messages/read_cursors）存在；无错误级别日志
+- 配置 `DATABASE_URL` 与基础运行参数
+- 验收标准/输出物：服务启动成功；启动耗时 < 30s；退出码为 0
+- 启动服务并完成健康检查
+- 验收标准/输出物：健康检查连续 3 次返回 200；平均响应 < 200ms
+- 验证基础 API（登录/发消息/拉历史/已读）
+- 验收标准/输出物：`/api/login`、`/api/channels/:id/messages`、`/api/channels/:id/read` 连续 10 次返回 2xx；读回数据与写入一致
+- 记录启动日志与错误日志
+- 验收标准/输出物：日志含启动完成标记；无 panic；error 级别日志为 0
+
+局域网联机部署
+- 固定服务端口并开放内网访问
+- 验收标准/输出物：同网段 2 台以上客户端可访问；P95 响应 < 300ms
+- 配置反向代理基础转发
+- 验收标准/输出物：通过代理访问成功；`X-Forwarded-For` 与 `X-Request-Id` 正确透传
+- 设置最小化防火墙规则
+- 验收标准/输出物：仅开放业务端口与管理端口；其余端口拒绝连接
+- 验证多客户端同时连接与消息广播
+- 验收标准/输出物：10 个并发客户端广播一致；端到端延迟 P95 < 500ms
+- 记录访问日志与错误日志
+- 验收标准/输出物：每个请求具备 `req_id`；可追溯 user_id 与 channel_id
+
+公网联机部署
+- 绑定域名并配置 TLS 证书
+- 验收标准/输出物：HTTPS 正常；证书剩余有效期 > 14 天；TLS 版本 >= 1.2
+- 设置限流与基础安全策略
+- 验收标准/输出物：超过阈值请求返回 429；恶意请求被拒绝且记录审计日志
+- 打通监控与告警（至少错误率与延迟）
+- 验收标准/输出物：仪表盘可见；当 5xx > 1% 或 P99 > 1s 触发告警
+- 开启日志留存并设置保留周期
+- 验收标准/输出物：日志可查询；保留周期 >= 7 天；日志滚动正常
+- 验证公网访问与重连可靠性
+- 验收标准/输出物：公网访问可用性 >= 99%；断线重连后 30s 内可拉取历史
+
+分布式部署
+- 建立多节点部署与滚动发布流程
+- 验收标准/输出物：滚动发布期间可用性 >= 99.5%；无请求整体失败
+- 配置负载均衡与服务发现
+- 验收标准/输出物：节点间流量分配偏差 < 20%；新节点 60s 内加入流量
+- 引入集中化配置与密钥管理
+- 验收标准/输出物：配置集中修改 5 分钟内生效；密钥可无停机轮换
+- 打通跨节点监控与日志聚合
+- 验收标准/输出物：可按节点/实例过滤；查询响应 < 3s
+- 验证节点故障下的可用性
+- 验收标准/输出物：单节点故障时服务可用性 >= 99%；错误率不超过 2%
 
