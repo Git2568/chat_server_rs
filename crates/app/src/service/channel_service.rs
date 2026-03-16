@@ -4,6 +4,7 @@
 
 use crate::repo::channel_repo::ChannelRepo;
 use crate::repo::member_repo::MemberRepo;
+use protocol::ChannelType;
 
 #[derive(Clone)]
 pub struct ChannelService {
@@ -15,7 +16,7 @@ pub struct ChannelService {
 pub struct ChannelSummary {
     pub id: u64,
     pub guild_id: Option<u64>,
-    pub channel_type: i16,
+    pub channel_type: ChannelType,
     pub name: String,
 }
 
@@ -24,6 +25,7 @@ pub enum ChannelError {
     ChannelNotFound,
     Forbidden,
     NotMember,
+    InvalidChannelType,
     Db(sqlx::Error),
 }
 
@@ -45,7 +47,7 @@ impl ChannelService {
         &self,
         user_id: u64,
         guild_id: u64,
-        channel_type: Option<i16>,
+        channel_type: Option<ChannelType>,
     ) -> Result<Vec<ChannelSummary>, ChannelError> {
         let is_member = self
             .member_repo
@@ -57,13 +59,14 @@ impl ChannelService {
 
         let channels = self
             .channel_repo
-            .list_by_guild(guild_id as i64, channel_type)
+            .list_by_guild(guild_id as i64, channel_type.map(Into::into))
             .await?
             .into_iter()
             .map(|c| ChannelSummary {
                 id: c.id as u64,
                 guild_id: c.guild_id.map(|id| id as u64),
-                channel_type: c.channel_type,
+                channel_type: ChannelType::try_from(c.channel_type)
+                    .map_err(|_| ChannelError::InvalidChannelType)?,
                 name: c.name,
             })
             .collect();
@@ -83,7 +86,8 @@ impl ChannelService {
             .map(|c| ChannelSummary {
                 id: c.id as u64,
                 guild_id: c.guild_id.map(|id| id as u64),
-                channel_type: c.channel_type,
+                channel_type: ChannelType::try_from(c.channel_type)
+                    .map_err(|_| ChannelError::InvalidChannelType)?,
                 name: c.name,
             })
             .collect();
@@ -119,7 +123,8 @@ impl ChannelService {
         Ok(ChannelSummary {
             id: channel.id as u64,
             guild_id: channel.guild_id.map(|id| id as u64),
-            channel_type: channel.channel_type,
+            channel_type: ChannelType::try_from(channel.channel_type)
+                .map_err(|_| ChannelError::InvalidChannelType)?,
             name: channel.name,
         })
     }

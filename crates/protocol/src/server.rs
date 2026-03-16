@@ -9,6 +9,7 @@
 //! - Metadata stays semi-flat (req_id/seq/ack_seq) and uses skip-None to keep JSON readable.
 //! - JSON examples + compatibility tests + CI automation + TS types are mandatory follow-ups.
 
+use crate::error_code::ErrorCode;
 use crate::model::MessageView;
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,6 @@ pub struct ReadUpdatedEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorEvent {
-    pub code: String,
+    pub code: ErrorCode,
     pub message: String,
 }

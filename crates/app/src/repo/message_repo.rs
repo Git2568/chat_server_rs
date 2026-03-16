@@ -11,6 +11,7 @@ pub struct MessageRepo {
     pool: PgPool,
 }
 
+// 消息记录结构体，映射数据库中的消息表
 #[derive(Clone)]
 pub struct MessageRecord {
     pub id: i64,
@@ -20,6 +21,7 @@ pub struct MessageRecord {
     pub seq_in_channel: i64,
 }
 
+// 消息插入参数结构体
 #[derive(Clone)]
 pub struct MessageInsert {
     pub id: i64,
@@ -31,6 +33,7 @@ pub struct MessageInsert {
     pub seq_in_channel: i64,
 }
 
+// 实现MessageRepo，提供消息相关的数据库操作方法
 impl MessageRepo {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -40,6 +43,7 @@ impl MessageRepo {
         self.pool.begin().await
     }
 
+    // 根据频道 ID 列出消息记录的方法，支持分页查询
     pub async fn list_by_channel(
         &self,
         channel_id: i64,
@@ -66,6 +70,7 @@ impl MessageRepo {
         Ok(records)
     }
 
+    // 根据消息 ID 查询消息记录的方法
     pub async fn get_by_id(
         &self,
         message_id: i64,
@@ -85,6 +90,7 @@ impl MessageRepo {
         Ok(record)
     }
 
+    // 查询幂等记录的方法
     pub async fn find_dedup(
         &self,
         user_id: i64,
@@ -105,6 +111,7 @@ impl MessageRepo {
         Ok(record)
     }
 
+    // 查询幂等记录的事务方法
     pub async fn find_dedup_tx(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -126,6 +133,7 @@ impl MessageRepo {
         Ok(record)
     }
 
+    // 插入消息记录和幂等记录的事务方法，确保原子性
     pub async fn insert_dedup_tx(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -149,6 +157,7 @@ impl MessageRepo {
         Ok(())
     }
 
+    // 插入消息记录的事务方法，返回错误以便调用者处理
     pub async fn insert_message_tx(
         &self,
         tx: &mut Transaction<'_, Postgres>,

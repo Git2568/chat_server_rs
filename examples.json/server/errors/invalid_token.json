@@ -3,7 +3,7 @@
   "req_id": "req-2",
   "seq": 14,
   "data": {
-    "code": "invalid_token",
+    "code": "UNAUTHORIZED",
     "message": "token expired"
   }
 }

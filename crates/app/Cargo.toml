@@ -24,6 +24,9 @@ password-hash = "0.5"
 rand_core = { version = "0.6", features = ["std"] }
 tracing = "0.1"
 
+[build-dependencies]
+embed-resource = "2"
+
 [[bin]]
-name = "app"
+name = "chat-server-rs"
 path = "src/main.rs"

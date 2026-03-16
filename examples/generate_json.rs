@@ -16,6 +16,7 @@ use protocol::server::{
     ServerEnvelope, ServerOp,
 };
 use protocol::model::{ChannelView, MessageView, PresenceEvent, ReadyEvent, ResumedEvent, UserTypingEvent, UserView};
+use protocol::ErrorCode;
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -258,7 +259,7 @@ fn main() {
         seq: Some(14),
         ack_seq: None,
         data: ErrorEvent {
-            code: "invalid_token".to_string(),
+            code: ErrorCode::Unauthorized,
             message: "token expired".to_string(),
         },
     };
@@ -269,7 +270,7 @@ fn main() {
         seq: Some(15),
         ack_seq: None,
         data: ErrorEvent {
-            code: "rate_limited".to_string(),
+            code: ErrorCode::InternalError,
             message: "too many requests".to_string(),
         },
     };
@@ -280,7 +281,7 @@ fn main() {
         seq: Some(16),
         ack_seq: None,
         data: ErrorEvent {
-            code: "channel_not_found".to_string(),
+            code: ErrorCode::ChannelNotFound,
             message: "channel does not exist".to_string(),
         },
     };

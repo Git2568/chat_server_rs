@@ -3,7 +3,7 @@
   "req_id": "req-2",
   "seq": 15,
   "data": {
-    "code": "rate_limited",
+    "code": "INTERNAL_ERROR",
     "message": "too many requests"
   }
 }

@@ -4,9 +4,11 @@
 
 use axum::{extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse, response::Response, Json};
 use serde::{Deserialize, Serialize};
+use protocol::ErrorCode;
 
 use crate::app_state::SharedState;
 use crate::http::auth::AuthUser;
+use crate::http::error::{json_error, map_db_error};
 use crate::service::message_service::MessageError;
 use tracing::info;
 
@@ -28,7 +30,8 @@ pub struct ListQuery {
 #[derive(Deserialize)]
 pub struct SendMessageRequest {
     pub content: String,
-    pub client_msg_id: Option<String>,
+    #[serde(default)]
+    pub client_msg_id: String,
     pub reply_to_message_id: Option<u64>,
 }
 
@@ -61,16 +64,40 @@ pub async fn list_messages(
     }
 }
 
+// TODO: 目前只能发送文本消息，后续可以加图片、文件等消息类型，并且 content 字段可以改成更通用的结构
+// 输入参数：
+// content（必填，字符串，消息内容），
+// client_msg_id（必填，字符串，客户端消息 ID，用于幂等），
+// reply_to_message_id（选填，整数，要回复的消息 ID）
+// 输出参数：
+// 成功：200 OK + 消息对象（包含 id、channel_id、author_id、content、seq_in_channel）
+// 失败：错误响应
 pub async fn send_message(
     State(state): State<SharedState>,
     Path(channel_id): Path<u64>,
     auth: AuthUser,
     Json(payload): Json<SendMessageRequest>,
 ) -> Response {
+    let client_msg_id = payload.client_msg_id.trim();
+    if client_msg_id.is_empty() {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidClientMsgId,
+            "client_msg_id is required",
+        );
+    }
+    if client_msg_id.len() > 64 {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidClientMsgId,
+            "client_msg_id is too long",
+        );
+    }
+
     info!(
         user_id = auth.user_id,
         channel_id,
-        client_msg_id = payload.client_msg_id.as_deref().unwrap_or(""),
+        client_msg_id = client_msg_id,
         "send_message request"
     );
     match state
@@ -79,7 +106,7 @@ pub async fn send_message(
             auth.user_id as u64,
             channel_id,
             payload.content.trim(),
-            payload.client_msg_id.as_deref(),
+            Some(client_msg_id),
             payload.reply_to_message_id,
         )
         .await
@@ -99,72 +126,27 @@ pub async fn send_message(
     }
 }
 
+// 映射MessageError 到 HTTP 错误响应，保持错误响应格式一致
 fn map_message_error(err: MessageError) -> Response {
     match err {
-        MessageError::InvalidContent => (
-            StatusCode::BAD_REQUEST,
-            Json(error_body("INVALID_CONTENT", "content is empty")),
-        )
-            .into_response(),
-        MessageError::ChannelNotFound => (
+        MessageError::InvalidContent => {
+            json_error(StatusCode::BAD_REQUEST, ErrorCode::InvalidContent, "content is empty")
+        }
+        MessageError::ChannelNotFound => {
+            json_error(
+                StatusCode::NOT_FOUND,
+                ErrorCode::ChannelNotFound,
+                "channel not found",
+            )
+        }
+        MessageError::Forbidden => {
+            json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "permission denied")
+        }
+        MessageError::ReplyToNotFound => json_error(
             StatusCode::NOT_FOUND,
-            Json(error_body("CHANNEL_NOT_FOUND", "channel not found")),
-        )
-            .into_response(),
-        MessageError::Forbidden => (
-            StatusCode::FORBIDDEN,
-            Json(error_body("FORBIDDEN", "permission denied")),
-        )
-            .into_response(),
-        MessageError::ReplyToNotFound => (
-            StatusCode::NOT_FOUND,
-            Json(error_body("REPLY_TO_NOT_FOUND", "reply_to message not found")),
-        )
-            .into_response(),
+            ErrorCode::ReplyToNotFound,
+            "reply_to message not found",
+        ),
         MessageError::Db(err) => map_db_error(err),
     }
-}
-
-fn map_db_error(err: sqlx::Error) -> Response {
-    if let sqlx::Error::Database(db_err) = &err {
-        if let Some(code) = db_err.code() {
-            if code == "23503" {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(error_body("CHANNEL_NOT_FOUND", "channel not found")),
-                )
-                    .into_response();
-            }
-            if code == "42P01" {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(error_body("UNDEFINED_TABLE", "undefined table")),
-                )
-                    .into_response();
-            }
-            if code == "42703" {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(error_body("UNDEFINED_COLUMN", "undefined column")),
-                )
-                    .into_response();
-            }
-        }
-    }
-
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(error_body("INTERNAL_ERROR", "internal server error")),
-    )
-        .into_response()
-}
-
-#[derive(Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    message: &'static str,
-}
-
-fn error_body(code: &'static str, message: &'static str) -> ErrorBody {
-    ErrorBody { code, message }
 }

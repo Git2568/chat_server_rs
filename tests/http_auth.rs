@@ -16,8 +16,10 @@ async fn setup_env_and_db() -> PgPool {
     support::setup_env_and_db().await
 }
 
+// 测试主体：注册一个新用户，登录，尝试重复注册和错误登录
 #[tokio::test]
 async fn register_and_login() {
+    let _lock = support::test_lock();
     let _pool = setup_env_and_db().await;
 
     let state = app::default_state();

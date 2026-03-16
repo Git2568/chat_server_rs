@@ -12,6 +12,7 @@ use crate::app_state::SharedState;
 
 mod auth;
 mod channel;
+mod error;
 mod health;
 mod message;
 

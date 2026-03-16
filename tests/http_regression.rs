@@ -16,8 +16,10 @@ async fn setup_env_and_db() -> PgPool {
     support::setup_env_and_db().await
 }
 
+// 测试主体：烟雾测试，覆盖注册、登录、获取频道列表和消息列表等基本功能，确保没有明显的回归
 #[tokio::test]
 async fn http_regression_smoke() {
+    let _lock = support::test_lock();
     let pool = setup_env_and_db().await;
     let state = app::default_state();
     let app = app::build_app(state);
@@ -111,7 +113,7 @@ async fn http_regression_smoke() {
     }
 }
 
-
+// 辅助函数：注册用户、读取 JSON 响应、预设频道等
 async fn read_json(response: axum::response::Response) -> Value {
     let bytes = to_bytes(response.into_body(), usize::MAX)
         .await
@@ -119,6 +121,7 @@ async fn read_json(response: axum::response::Response) -> Value {
     serde_json::from_slice(&bytes).expect("json parse")
 }
 
+// 辅助函数：预设一个公会、频道和消息
 async fn seed_guild_and_channel(pool: &PgPool, user_id: i64) {
     sqlx::query!(
         r#"

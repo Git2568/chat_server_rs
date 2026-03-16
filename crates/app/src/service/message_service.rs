@@ -131,13 +131,13 @@ impl MessageService {
         }
 
         if let Some(reply_to_message_id) = reply_to_message_id {
-            if self
+            let reply_to = self
                 .message_repo
                 .get_by_id(reply_to_message_id as i64)
-                .await?
-                .is_none()
-            {
-                return Err(MessageError::ReplyToNotFound);
+                .await?;
+            match reply_to {
+                Some(message) if message.channel_id == channel_id as i64 => {}
+                _ => return Err(MessageError::ReplyToNotFound),
             }
         }
 

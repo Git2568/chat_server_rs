@@ -13,12 +13,16 @@ pub mod server;
 pub mod event;
 pub mod opcode;
 pub mod model;
+pub mod error_code;
+pub mod channel_type;
 
 pub use client::{ClientEnvelope, ClientOp};
 pub use model::MessageView;
 pub use model::ChannelView;
 pub use opcode::OpCode;
 pub use server::{ServerEnvelope, ServerOp};
+pub use error_code::ErrorCode;
+pub use channel_type::ChannelType;
 
 pub fn protocol_hello() -> String {
     "protocol: hello".to_string()

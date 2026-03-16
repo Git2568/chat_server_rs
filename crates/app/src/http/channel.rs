@@ -6,11 +6,14 @@
 
 use axum::{extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse, response::Response, Json};
 use serde::{Deserialize, Serialize};
+use protocol::ErrorCode;
 
 use crate::app_state::SharedState;
 use crate::http::auth::AuthUser;
+use crate::http::error::{json_error, map_db_error};
 use crate::service::channel_service::ChannelError;
 use crate::service::read_service::ReadError;
+use protocol::ChannelType;
 
 #[derive(Serialize)]
 pub struct GuildSummary {
@@ -42,13 +45,13 @@ pub struct MarkReadRequest {
 pub struct ChannelSummary {
     pub id: u64,
     pub guild_id: Option<u64>,
-    pub channel_type: i16,
+    pub channel_type: ChannelType,
     pub name: String,
 }
 
 #[derive(Deserialize)]
 pub struct ChannelQuery {
-    pub channel_type: Option<i16>,
+    pub channel_type: Option<ChannelType>,
 }
 
 #[derive(Deserialize)]
@@ -59,12 +62,6 @@ pub struct JoinChannelRequest {
 #[derive(Deserialize)]
 pub struct LeaveChannelRequest {
     pub user_id: u64,
-}
-
-#[derive(Serialize)]
-pub struct ErrorResponse {
-    pub code: &'static str,
-    pub message: &'static str,
 }
 
 pub async fn mark_read(
@@ -83,6 +80,7 @@ pub async fn mark_read(
     }
 }
 
+// TODO: 目前只能列出自己加入的频道，后续可以加管理员权限列出其他人的频道
 pub async fn list_guild_channels(
     State(state): State<SharedState>,
     Path(guild_id): Path<u64>,
@@ -110,6 +108,7 @@ pub async fn list_guild_channels(
     }
 }
 
+// TODO: 目前只能列出自己加入的频道，后续可以加管理员权限列出其他人的频道
 pub async fn list_channels(
     State(state): State<SharedState>,
     auth: AuthUser,
@@ -131,6 +130,7 @@ pub async fn list_channels(
     }
 }
 
+// TODO: 频道详情接口可以返回更多信息，比如成员列表、权限等，目前先简单返回频道基本信息
 pub async fn get_channel(
     State(state): State<SharedState>,
     Path(channel_id): Path<u64>,
@@ -152,6 +152,7 @@ pub async fn get_channel(
     }
 }
 
+// TODO: 目前只能加入自己，后续可以加管理员权限加入其他人
 pub async fn join_channel(
     State(state): State<SharedState>,
     Path(channel_id): Path<u64>,
@@ -168,6 +169,7 @@ pub async fn join_channel(
     }
 }
 
+// TODO: 目前只能离开自己，后续可以加管理员权限离开其他人
 pub async fn leave_channel(
     State(state): State<SharedState>,
     Path(channel_id): Path<u64>,
@@ -184,104 +186,46 @@ pub async fn leave_channel(
     }
 }
 
+// 频道相关读取错误映射
 fn map_read_error(err: ReadError) -> Response {
     match err {
         ReadError::ChannelNotFound => {
-            return (
+            return json_error(
                 StatusCode::NOT_FOUND,
-                Json(ErrorResponse {
-                    code: "CHANNEL_NOT_FOUND",
-                    message: "channel not found",
-                }),
-            )
-                .into_response();
+                ErrorCode::ChannelNotFound,
+                "channel not found",
+            );
         }
         ReadError::Forbidden => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(ErrorResponse {
-                    code: "FORBIDDEN",
-                    message: "permission denied",
-                }),
-            )
-                .into_response();
+            return json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "permission denied");
         }
         ReadError::Db(err) => map_db_error(err),
     }
 }
 
+// 频道相关错误映射
 fn map_channel_error(err: ChannelError) -> Response {
     match err {
-        ChannelError::ChannelNotFound => (
+        ChannelError::ChannelNotFound => json_error(
             StatusCode::NOT_FOUND,
-            Json(ErrorResponse {
-                code: "CHANNEL_NOT_FOUND",
-                message: "channel not found",
-            }),
-        )
-            .into_response(),
-        ChannelError::Forbidden => (
+            ErrorCode::ChannelNotFound,
+            "channel not found",
+        ),
+        ChannelError::Forbidden => json_error(
             StatusCode::FORBIDDEN,
-            Json(ErrorResponse {
-                code: "FORBIDDEN",
-                message: "permission denied",
-            }),
-        )
-            .into_response(),
-        ChannelError::NotMember => (
+            ErrorCode::Forbidden,
+            "permission denied",
+        ),
+        ChannelError::NotMember => json_error(
             StatusCode::NOT_FOUND,
-            Json(ErrorResponse {
-                code: "CHANNEL_MEMBER_NOT_FOUND",
-                message: "channel member not found",
-            }),
-        )
-            .into_response(),
+            ErrorCode::ChannelMemberNotFound,
+            "channel member not found",
+        ),
+        ChannelError::InvalidChannelType => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::InternalError,
+            "invalid channel type",
+        ),
         ChannelError::Db(err) => map_db_error(err),
     }
-}
-
-fn map_db_error(err: sqlx::Error) -> Response {
-    if let sqlx::Error::Database(db_err) = &err {
-        if let Some(code) = db_err.code() {
-            if code == "23503" {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(ErrorResponse {
-                        code: "CHANNEL_NOT_FOUND",
-                        message: "channel not found",
-                    }),
-                )
-                    .into_response();
-            }
-            if code == "42P01" {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ErrorResponse {
-                        code: "UNDEFINED_TABLE",
-                        message: "undefined table",
-                    }),
-                )
-                    .into_response();
-            }
-            if code == "42703" {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ErrorResponse {
-                        code: "UNDEFINED_COLUMN",
-                        message: "undefined column",
-                    }),
-                )
-                    .into_response();
-            }
-        }
-    }
-
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(ErrorResponse {
-            code: "INTERNAL_ERROR",
-            message: "internal server error",
-        }),
-    )
-        .into_response()
 }

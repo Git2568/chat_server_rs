@@ -6,10 +6,13 @@
 
 use protocol::client::{ClientEnvelope, ClientOp, HeartbeatReq, IdentifyReq, SendMessageReq};
 use protocol::server::{HelloAck, MessageCreatedEvent, ServerEnvelope, ServerOp};
+use protocol::ErrorCode;
 use protocol::model::MessageView;
 use serde::Deserialize;
 use std::fs;
 
+// 这个测试确保 protocol/examples.json 中的 JSON 示例能够正确反序列化为协议定义的 Rust 结构体，
+// 并且关键字段具有预期的值。这有助于验证文档中的示例与实际协议实现的一致性。
 #[test]
 fn protocol_examples_match_expected_fields() {
     let hello: ClientEnvelope<protocol::client::HelloReq> = read_json("examples.json/client/hello.json");
@@ -138,15 +141,15 @@ fn protocol_examples_match_expected_fields() {
 
     // Server: Error (invalid_token)
     assert!(matches!(error_invalid_token.op, ServerOp::Error));
-    assert_eq!(error_invalid_token.data.code, "invalid_token");
+    assert_eq!(error_invalid_token.data.code, ErrorCode::Unauthorized);
 
     // Server: Error (rate_limited)
     assert!(matches!(error_rate_limited.op, ServerOp::Error));
-    assert_eq!(error_rate_limited.data.code, "rate_limited");
+    assert_eq!(error_rate_limited.data.code, ErrorCode::InternalError);
 
     // Server: Error (channel_not_found)
     assert!(matches!(error_channel_not_found.op, ServerOp::Error));
-    assert_eq!(error_channel_not_found.data.code, "channel_not_found");
+    assert_eq!(error_channel_not_found.data.code, ErrorCode::ChannelNotFound);
 
     // Server: fetch_history_chunk (legacy placement)
     assert!(matches!(fetch_history_chunk.op, ServerOp::HistoryChunk));
@@ -168,6 +171,7 @@ fn protocol_examples_match_expected_fields() {
     assert_eq!(channel_view.name, "general");
 }
 
+// 辅助函数：读取 JSON 文件并反序列化为指定类型
 fn read_json<T: for<'de> Deserialize<'de>>(path: &str) -> T {
     let json = fs::read_to_string(path)
         .unwrap_or_else(|_| panic!("missing {}; run `cargo run --example generate_json`", path));

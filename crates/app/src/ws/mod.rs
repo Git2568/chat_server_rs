@@ -3,3 +3,5 @@
 //! Author: Codex (assistant)
 //! Summary: TODO - describe this module's role.
 //! Comment: Skeleton created; implementation pending.
+
+pub mod error;

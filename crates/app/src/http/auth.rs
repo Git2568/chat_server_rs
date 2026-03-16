@@ -9,11 +9,14 @@
 
 use axum::extract::{FromRequestParts, State};
 use axum::http::{header, request::Parts, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use protocol::ErrorCode;
 
 use crate::infra::jwt::decode_token;
 use crate::app_state::SharedState;
+use crate::http::error::json_error;
 use crate::service::auth_service::AuthError;
 
 #[derive(Deserialize)]
@@ -45,36 +48,52 @@ pub struct RegisterResponse {
 // input: State 共享应用状态, Json<LoginRequest> 登录请求体
 // output: LoginResponse {JWT token, user_id}
 pub async fn login(
-    // 从请求中提取共享应用状态和登录请求体
     State(state): State<SharedState>,
-    // Json(payload) 从请求体中提取 JSON 数据并反序列化为 LoginRequest 结构体
     Json(payload): Json<LoginRequest>,
-) -> Result<Json<LoginResponse>, StatusCode> {
-    let (token, user_id) = state
+) -> Response {
+    match state
         .auth_service
         .login(&payload.username, &payload.password)
         .await
-        .map_err(|err| match err {
-            AuthError::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
-        })?;
-    Ok(Json(LoginResponse { token, user_id }))
+    {
+        Ok((token, user_id)) => Json(LoginResponse { token, user_id }).into_response(),
+        Err(AuthError::InvalidCredentials) => json_error(
+            StatusCode::UNAUTHORIZED,
+            ErrorCode::InvalidCredentials,
+            "invalid credentials",
+        ),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::InternalError,
+            "internal server error",
+        ),
+    }
 }
 
 pub async fn register(
     State(state): State<SharedState>,
     Json(payload): Json<RegisterRequest>,
-) -> Result<Json<RegisterResponse>, StatusCode> {
-    let (token, user_id) = state
+) -> Response {
+    match state
         .auth_service
         .register(&payload.username, &payload.password, &payload.display_name)
         .await
-        .map_err(|err| match err {
-            AuthError::UserExists => StatusCode::CONFLICT,
-            AuthError::InvalidCredentials => StatusCode::BAD_REQUEST,
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
-        })?;
-    Ok(Json(RegisterResponse { token, user_id }))
+    {
+        Ok((token, user_id)) => Json(RegisterResponse { token, user_id }).into_response(),
+        Err(AuthError::UserExists) => {
+            json_error(StatusCode::CONFLICT, ErrorCode::UserExists, "user already exists")
+        }
+        Err(AuthError::InvalidCredentials) => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidCredentials,
+            "invalid credentials",
+        ),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::InternalError,
+            "internal server error",
+        ),
+    }
 }
 
 // 认证用户结构体,包含用户ID等信息,用于在受保护的HTTP端点中表示已认证的用户
@@ -89,20 +108,38 @@ impl<S> FromRequestParts<S> for AuthUser
 where
     S: Send + Sync,
 {
-    type Rejection = StatusCode;
+    type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let auth_header = parts
             .headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+            .ok_or_else(|| {
+                json_error(
+                    StatusCode::UNAUTHORIZED,
+                    ErrorCode::Unauthorized,
+                    "missing authorization",
+                )
+            })?;
 
         let token = auth_header
             .strip_prefix("Bearer ")
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+            .ok_or_else(|| {
+                json_error(
+                    StatusCode::UNAUTHORIZED,
+                    ErrorCode::Unauthorized,
+                    "invalid authorization",
+                )
+            })?;
 
-        let claims = decode_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;
+        let claims = decode_token(token).map_err(|_| {
+            json_error(
+                StatusCode::UNAUTHORIZED,
+                ErrorCode::Unauthorized,
+                "invalid token",
+            )
+        })?;
 
         Ok(AuthUser { user_id: claims.sub })
     }
