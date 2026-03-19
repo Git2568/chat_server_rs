@@ -4,9 +4,9 @@
 //! Summary: Application entrypoint.
 //! Comment: Starts HTTP server for REST endpoints.
 
-use std::net::SocketAddr;
-use axum::Router;
 use app::{build_app, default_state};
+use axum::Router;
+use std::net::SocketAddr;
 
 struct CliConfig {
     database_url: Option<String>,
@@ -46,12 +46,17 @@ fn parse_args() -> CliConfig {
             continue;
         }
         if arg == "--help" || arg == "-h" {
-            eprintln!("Usage: chat-server-rs [--database-url URL] [--database-url-test] [--listen ADDR]");
+            eprintln!(
+                "Usage: chat-server-rs [--database-url URL] [--database-url-test] [--listen ADDR]"
+            );
             std::process::exit(0);
         }
     }
 
-    CliConfig { database_url, listen }
+    CliConfig {
+        database_url,
+        listen,
+    }
 }
 
 #[tokio::main]
@@ -72,9 +77,11 @@ async fn main() {
     println!("HTTP listening on {}", addr);
 
     axum::serve(
-        tokio::net::TcpListener::bind(addr).await.expect("bind addr"),
+        tokio::net::TcpListener::bind(addr)
+            .await
+            .expect("bind addr"),
         app.into_make_service(),
     )
-        .await
-        .expect("serve");
+    .await
+    .expect("serve");
 }

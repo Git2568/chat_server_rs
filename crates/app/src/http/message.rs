@@ -2,9 +2,12 @@
 //! Summary: Message history endpoints (DB-backed).
 //! Comment: Uses MessageService for membership checks and sequencing.
 
-use axum::{extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse, response::Response, Json};
-use serde::{Deserialize, Serialize};
+use axum::{
+    extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse,
+    response::Response, Json,
+};
 use protocol::ErrorCode;
+use serde::{Deserialize, Serialize};
 
 use crate::app_state::SharedState;
 use crate::http::auth::AuthUser;
@@ -129,19 +132,21 @@ pub async fn send_message(
 // 映射MessageError 到 HTTP 错误响应，保持错误响应格式一致
 fn map_message_error(err: MessageError) -> Response {
     match err {
-        MessageError::InvalidContent => {
-            json_error(StatusCode::BAD_REQUEST, ErrorCode::InvalidContent, "content is empty")
-        }
-        MessageError::ChannelNotFound => {
-            json_error(
-                StatusCode::NOT_FOUND,
-                ErrorCode::ChannelNotFound,
-                "channel not found",
-            )
-        }
-        MessageError::Forbidden => {
-            json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "permission denied")
-        }
+        MessageError::InvalidContent => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidContent,
+            "content is empty",
+        ),
+        MessageError::ChannelNotFound => json_error(
+            StatusCode::NOT_FOUND,
+            ErrorCode::ChannelNotFound,
+            "channel not found",
+        ),
+        MessageError::Forbidden => json_error(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            "permission denied",
+        ),
         MessageError::ReplyToNotFound => json_error(
             StatusCode::NOT_FOUND,
             ErrorCode::ReplyToNotFound,

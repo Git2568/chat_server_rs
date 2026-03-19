@@ -5,7 +5,7 @@ if not exist "%CARGO%" (
   echo Cargo not found at %CARGO%
   exit /b 1
 )
-"%CARGO%" clean
+REM "%CARGO%" clean
 "%CARGO%" build -p app
 endlocal
 

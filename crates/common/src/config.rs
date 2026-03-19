@@ -11,6 +11,8 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> Self {
-        Self { env: "dev".to_string() }
+        Self {
+            env: "dev".to_string(),
+        }
     }
 }

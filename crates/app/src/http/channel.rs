@@ -4,14 +4,18 @@
 //! Summary: Channel/guild list endpoints.
 //! Comment: Wire to guild_service/channel_service later.
 
-use axum::{extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse, response::Response, Json};
-use serde::{Deserialize, Serialize};
+use axum::{
+    extract::Path, extract::Query, extract::State, http::StatusCode, response::IntoResponse,
+    response::Response, Json,
+};
 use protocol::ErrorCode;
+use serde::{Deserialize, Serialize};
 
 use crate::app_state::SharedState;
 use crate::http::auth::AuthUser;
 use crate::http::error::{json_error, map_db_error};
 use crate::service::channel_service::ChannelError;
+use crate::service::guild_service::GuildError;
 use crate::service::read_service::ReadError;
 use protocol::ChannelType;
 
@@ -19,6 +23,48 @@ use protocol::ChannelType;
 pub struct GuildSummary {
     pub id: u64,
     pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateGuildRequest {
+    pub name: String,
+}
+
+pub async fn create_guild(
+    State(state): State<SharedState>,
+    auth: AuthUser,
+    Json(payload): Json<CreateGuildRequest>,
+) -> Response {
+    match state
+        .guild_service
+        .create_guild(auth.user_id as u64, &payload.name)
+        .await
+    {
+        Ok(guild) => (
+            StatusCode::CREATED,
+            Json(GuildSummary {
+                id: guild.id,
+                name: guild.name,
+            }),
+        )
+            .into_response(),
+        Err(err) => map_guild_error(err),
+    }
+}
+
+pub async fn delete_guild(
+    State(state): State<SharedState>,
+    Path(guild_id): Path<u64>,
+    auth: AuthUser,
+) -> Response {
+    match state
+        .guild_service
+        .delete_guild(auth.user_id as u64, guild_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_guild_error(err),
+    }
 }
 
 pub async fn list_guilds(
@@ -31,7 +77,10 @@ pub async fn list_guilds(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .into_iter()
-        .map(|g| GuildSummary { id: g.id, name: g.name })
+        .map(|g| GuildSummary {
+            id: g.id,
+            name: g.name,
+        })
         .collect();
     Ok(Json(guilds))
 }
@@ -72,7 +121,11 @@ pub async fn mark_read(
 ) -> Response {
     match state
         .read_service
-        .mark_read(auth.user_id as u64, channel_id, payload.last_read_message_id)
+        .mark_read(
+            auth.user_id as u64,
+            channel_id,
+            payload.last_read_message_id,
+        )
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -109,11 +162,12 @@ pub async fn list_guild_channels(
 }
 
 // TODO: 目前只能列出自己加入的频道，后续可以加管理员权限列出其他人的频道
-pub async fn list_channels(
-    State(state): State<SharedState>,
-    auth: AuthUser,
-) -> Response {
-    match state.channel_service.list_user_channels(auth.user_id as u64).await {
+pub async fn list_channels(State(state): State<SharedState>, auth: AuthUser) -> Response {
+    match state
+        .channel_service
+        .list_user_channels(auth.user_id as u64)
+        .await
+    {
         Ok(channels) => Json(
             channels
                 .into_iter()
@@ -197,7 +251,11 @@ fn map_read_error(err: ReadError) -> Response {
             );
         }
         ReadError::Forbidden => {
-            return json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "permission denied");
+            return json_error(
+                StatusCode::FORBIDDEN,
+                ErrorCode::Forbidden,
+                "permission denied",
+            );
         }
         ReadError::Db(err) => map_db_error(err),
     }
@@ -227,5 +285,26 @@ fn map_channel_error(err: ChannelError) -> Response {
             "invalid channel type",
         ),
         ChannelError::Db(err) => map_db_error(err),
+    }
+}
+
+fn map_guild_error(err: GuildError) -> Response {
+    match err {
+        GuildError::InvalidName => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "invalid guild name",
+        ),
+        GuildError::GuildNotFound => json_error(
+            StatusCode::NOT_FOUND,
+            ErrorCode::ChannelNotFound,
+            "guild not found",
+        ),
+        GuildError::Forbidden => json_error(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            "permission denied",
+        ),
+        GuildError::Db(err) => map_db_error(err),
     }
 }

@@ -71,10 +71,7 @@ impl MessageRepo {
     }
 
     // 根据消息 ID 查询消息记录的方法
-    pub async fn get_by_id(
-        &self,
-        message_id: i64,
-    ) -> Result<Option<MessageRecord>, sqlx::Error> {
+    pub async fn get_by_id(&self, message_id: i64) -> Result<Option<MessageRecord>, sqlx::Error> {
         let record = sqlx::query_as!(
             MessageRecord,
             r#"

@@ -5,8 +5,8 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Serialize;
 use protocol::ErrorCode;
+use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct ErrorResponse {

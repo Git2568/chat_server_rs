@@ -61,10 +61,7 @@ impl ChannelRepo {
         Ok(records)
     }
 
-    pub async fn list_for_user(
-        &self,
-        user_id: i64,
-    ) -> Result<Vec<ChannelRecord>, sqlx::Error> {
+    pub async fn list_for_user(&self, user_id: i64) -> Result<Vec<ChannelRecord>, sqlx::Error> {
         let records = sqlx::query_as!(
             ChannelRecord,
             r#"

@@ -30,7 +30,7 @@ impl ReadStateRepo {
     }
 
     /// Upsert read cursor with monotonic guarantee.
-     /// 带有单调递增保证的 upsert 读游标
+    /// 带有单调递增保证的 upsert 读游标
     pub async fn upsert_read_cursor(
         &self,
         user_id: i64,
@@ -60,8 +60,8 @@ impl ReadStateRepo {
     }
 
     // Fetch read cursor for a user and channel.
-     /// 获取用户在某个频道的读游标
-     /// 这个方法会返回一个 Option 包裹的 ReadCursorRecord,如果没有记录则返回 None,否则返回 Some(Record)
+    /// 获取用户在某个频道的读游标
+    /// 这个方法会返回一个 Option 包裹的 ReadCursorRecord,如果没有记录则返回 None,否则返回 Some(Record)
     pub async fn fetch_read_cursor(
         &self,
         user_id: i64,

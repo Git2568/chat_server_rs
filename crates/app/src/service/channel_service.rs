@@ -62,14 +62,16 @@ impl ChannelService {
             .list_by_guild(guild_id as i64, channel_type.map(Into::into))
             .await?
             .into_iter()
-            .map(|c| ChannelSummary {
-                id: c.id as u64,
-                guild_id: c.guild_id.map(|id| id as u64),
-                channel_type: ChannelType::try_from(c.channel_type)
-                    .map_err(|_| ChannelError::InvalidChannelType)?,
-                name: c.name,
+            .map(|c| {
+                Ok(ChannelSummary {
+                    id: c.id as u64,
+                    guild_id: c.guild_id.map(|id| id as u64),
+                    channel_type: ChannelType::try_from(c.channel_type)
+                        .map_err(|_| ChannelError::InvalidChannelType)?,
+                    name: c.name,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, ChannelError>>()?;
 
         Ok(channels)
     }
@@ -83,14 +85,16 @@ impl ChannelService {
             .list_for_user(user_id as i64)
             .await?
             .into_iter()
-            .map(|c| ChannelSummary {
-                id: c.id as u64,
-                guild_id: c.guild_id.map(|id| id as u64),
-                channel_type: ChannelType::try_from(c.channel_type)
-                    .map_err(|_| ChannelError::InvalidChannelType)?,
-                name: c.name,
+            .map(|c| {
+                Ok(ChannelSummary {
+                    id: c.id as u64,
+                    guild_id: c.guild_id.map(|id| id as u64),
+                    channel_type: ChannelType::try_from(c.channel_type)
+                        .map_err(|_| ChannelError::InvalidChannelType)?,
+                    name: c.name,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, ChannelError>>()?;
 
         Ok(channels)
     }

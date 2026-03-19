@@ -5,9 +5,9 @@
 // Comment: This test deserializes fixed JSON and asserts key fields.
 
 use protocol::client::{ClientEnvelope, ClientOp, HeartbeatReq, IdentifyReq, SendMessageReq};
+use protocol::model::MessageView;
 use protocol::server::{HelloAck, MessageCreatedEvent, ServerEnvelope, ServerOp};
 use protocol::ErrorCode;
-use protocol::model::MessageView;
 use serde::Deserialize;
 use std::fs;
 
@@ -15,35 +15,58 @@ use std::fs;
 // 并且关键字段具有预期的值。这有助于验证文档中的示例与实际协议实现的一致性。
 #[test]
 fn protocol_examples_match_expected_fields() {
-    let hello: ClientEnvelope<protocol::client::HelloReq> = read_json("examples.json/client/hello.json");
+    let hello: ClientEnvelope<protocol::client::HelloReq> =
+        read_json("examples.json/client/hello.json");
     let identify: ClientEnvelope<IdentifyReq> = read_json("examples.json/client/identify.json");
-    let resume: ClientEnvelope<protocol::client::ResumeReq> = read_json("examples.json/client/resume.json");
+    let resume: ClientEnvelope<protocol::client::ResumeReq> =
+        read_json("examples.json/client/resume.json");
     let heartbeat: ClientEnvelope<HeartbeatReq> = read_json("examples.json/client/heartbeat.json");
-    let send_message: ClientEnvelope<SendMessageReq> = read_json("examples.json/client/send_message.json");
-    let fetch_history: ClientEnvelope<protocol::client::FetchHistoryReq> = read_json("examples.json/client/fetch_history.json");
-    let mark_read: ClientEnvelope<protocol::client::MarkReadReq> = read_json("examples.json/client/mark_read.json");
-    let typing_start: ClientEnvelope<protocol::client::TypingReq> = read_json("examples.json/client/typings/start.json");
-    let typing_stop: ClientEnvelope<protocol::client::TypingReq> = read_json("examples.json/client/typings/stop.json");
-    let join_channel: ClientEnvelope<protocol::client::JoinChannelReq> = read_json("examples.json/client/join_channel.json");
-    let leave_channel: ClientEnvelope<protocol::client::LeaveChannelReq> = read_json("examples.json/client/leave_channel.json");
+    let send_message: ClientEnvelope<SendMessageReq> =
+        read_json("examples.json/client/send_message.json");
+    let fetch_history: ClientEnvelope<protocol::client::FetchHistoryReq> =
+        read_json("examples.json/client/fetch_history.json");
+    let mark_read: ClientEnvelope<protocol::client::MarkReadReq> =
+        read_json("examples.json/client/mark_read.json");
+    let typing_start: ClientEnvelope<protocol::client::TypingReq> =
+        read_json("examples.json/client/typings/start.json");
+    let typing_stop: ClientEnvelope<protocol::client::TypingReq> =
+        read_json("examples.json/client/typings/stop.json");
+    let join_channel: ClientEnvelope<protocol::client::JoinChannelReq> =
+        read_json("examples.json/client/join_channel.json");
+    let leave_channel: ClientEnvelope<protocol::client::LeaveChannelReq> =
+        read_json("examples.json/client/leave_channel.json");
 
-    let hello_ack: ServerEnvelope<HelloAck> = read_json("examples.json/server/responses/hello_ack.json");
-    let heartbeat_ack: ServerEnvelope<protocol::server::HeartbeatAck> = read_json("examples.json/server/responses/heartbeat_ack.json");
-    let ready: ServerEnvelope<protocol::model::ReadyEvent> = read_json("examples.json/server/events/ready.json");
-    let resumed: ServerEnvelope<protocol::model::ResumedEvent> = read_json("examples.json/server/events/resumed.json");
-    let message_created: ServerEnvelope<MessageCreatedEvent> = read_json("examples.json/server/events/message_created.json");
-    let history_chunk: ServerEnvelope<protocol::server::HistoryChunkEvent> = read_json("examples.json/server/events/history_chunk.json");
-    let read_updated: ServerEnvelope<protocol::server::ReadUpdatedEvent> = read_json("examples.json/server/events/read_updated.json");
-    let presence_updated: ServerEnvelope<protocol::model::PresenceEvent> = read_json("examples.json/server/events/presence_updated.json");
-    let user_typing: ServerEnvelope<protocol::model::UserTypingEvent> = read_json("examples.json/server/events/user_typing.json");
-    let error_invalid_token: ServerEnvelope<protocol::server::ErrorEvent> = read_json("examples.json/server/errors/invalid_token.json");
-    let error_rate_limited: ServerEnvelope<protocol::server::ErrorEvent> = read_json("examples.json/server/errors/rate_limited.json");
-    let error_channel_not_found: ServerEnvelope<protocol::server::ErrorEvent> = read_json("examples.json/server/errors/channel_not_found.json");
-    let fetch_history_chunk: ServerEnvelope<protocol::server::HistoryChunkEvent> = read_json("examples.json/server/responses/fetch_history_chunk.json");
+    let hello_ack: ServerEnvelope<HelloAck> =
+        read_json("examples.json/server/responses/hello_ack.json");
+    let heartbeat_ack: ServerEnvelope<protocol::server::HeartbeatAck> =
+        read_json("examples.json/server/responses/heartbeat_ack.json");
+    let ready: ServerEnvelope<protocol::model::ReadyEvent> =
+        read_json("examples.json/server/events/ready.json");
+    let resumed: ServerEnvelope<protocol::model::ResumedEvent> =
+        read_json("examples.json/server/events/resumed.json");
+    let message_created: ServerEnvelope<MessageCreatedEvent> =
+        read_json("examples.json/server/events/message_created.json");
+    let history_chunk: ServerEnvelope<protocol::server::HistoryChunkEvent> =
+        read_json("examples.json/server/events/history_chunk.json");
+    let read_updated: ServerEnvelope<protocol::server::ReadUpdatedEvent> =
+        read_json("examples.json/server/events/read_updated.json");
+    let presence_updated: ServerEnvelope<protocol::model::PresenceEvent> =
+        read_json("examples.json/server/events/presence_updated.json");
+    let user_typing: ServerEnvelope<protocol::model::UserTypingEvent> =
+        read_json("examples.json/server/events/user_typing.json");
+    let error_invalid_token: ServerEnvelope<protocol::server::ErrorEvent> =
+        read_json("examples.json/server/errors/invalid_token.json");
+    let error_rate_limited: ServerEnvelope<protocol::server::ErrorEvent> =
+        read_json("examples.json/server/errors/rate_limited.json");
+    let error_channel_not_found: ServerEnvelope<protocol::server::ErrorEvent> =
+        read_json("examples.json/server/errors/channel_not_found.json");
+    let fetch_history_chunk: ServerEnvelope<protocol::server::HistoryChunkEvent> =
+        read_json("examples.json/server/responses/fetch_history_chunk.json");
 
     let message_view: MessageView = read_json("examples.json/shared/message_view.json");
     let user_view: protocol::model::UserView = read_json("examples.json/shared/user_view.json");
-    let channel_view: protocol::model::ChannelView = read_json("examples.json/shared/channel_view.json");
+    let channel_view: protocol::model::ChannelView =
+        read_json("examples.json/shared/channel_view.json");
 
     // Client: Identify
     assert!(matches!(identify.op, ClientOp::Identify));
@@ -149,7 +172,10 @@ fn protocol_examples_match_expected_fields() {
 
     // Server: Error (channel_not_found)
     assert!(matches!(error_channel_not_found.op, ServerOp::Error));
-    assert_eq!(error_channel_not_found.data.code, ErrorCode::ChannelNotFound);
+    assert_eq!(
+        error_channel_not_found.data.code,
+        ErrorCode::ChannelNotFound
+    );
 
     // Server: fetch_history_chunk (legacy placement)
     assert!(matches!(fetch_history_chunk.op, ServerOp::HistoryChunk));

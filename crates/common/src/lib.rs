@@ -4,14 +4,14 @@
 //! Summary: Shared utilities and types.
 //! Comment: Keep this crate small and dependency-light.
 
+pub mod config;
 pub mod error;
 pub mod types;
-pub mod config;
 pub mod utils;
 
+pub use config::AppConfig;
 pub use error::CommonError;
 pub use types::UserId;
-pub use config::AppConfig;
 pub use utils::format_user;
 
 pub fn common_hello() -> String {

@@ -4,7 +4,7 @@
 //! Summary: HTTP routing layer.
 //! Comment: Keep handlers thin; delegate to services.
 
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 // SharedState 是一个类型别名,它表示一个线程安全的共享应用状态,使用 Arc 包装 AppState 结构体
@@ -24,13 +24,26 @@ pub fn router(state: SharedState) -> Router {
         .route("/healthz", get(health::healthz))
         .route("/api/register", post(auth::register))
         .route("/api/login", post(auth::login))
-        .route("/api/guilds", get(channel::list_guilds))
-        .route("/api/guilds/:id/channels", get(channel::list_guild_channels))
+        .route(
+            "/api/guilds",
+            get(channel::list_guilds).post(channel::create_guild),
+        )
+        .route("/api/guilds/:id", delete(channel::delete_guild))
+        .route(
+            "/api/guilds/:id/channels",
+            get(channel::list_guild_channels),
+        )
         .route("/api/channels", get(channel::list_channels))
         .route("/api/channels/:id", get(channel::get_channel))
         .route("/api/channels/:id/read", post(channel::mark_read))
         .route("/api/channels/:id/members", post(channel::join_channel))
-        .route("/api/channels/:id/members/leave", post(channel::leave_channel))
-        .route("/api/channels/:id/messages", get(message::list_messages).post(message::send_message))
+        .route(
+            "/api/channels/:id/members/leave",
+            post(channel::leave_channel),
+        )
+        .route(
+            "/api/channels/:id/messages",
+            get(message::list_messages).post(message::send_message),
+        )
         .with_state(state)
 }

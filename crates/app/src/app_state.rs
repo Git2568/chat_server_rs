@@ -10,9 +10,9 @@ use sqlx::PgPool;
 
 use crate::db::postgres;
 use crate::infra::snowflake::SnowflakeGenerator;
-use crate::repo::guild_repo::GuildRepo;
 use crate::repo::channel_repo::ChannelRepo;
 use crate::repo::channel_sequence_repo::ChannelSequenceRepo;
+use crate::repo::guild_repo::GuildRepo;
 use crate::repo::member_repo::MemberRepo;
 use crate::repo::message_repo::MessageRepo;
 use crate::repo::read_state_repo::ReadStateRepo;
@@ -34,7 +34,6 @@ pub struct AppState {
     pub read_service: ReadService,
 }
 
-
 impl AppState {
     pub fn new() -> Self {
         let db = postgres::connect_lazy_from_env();
@@ -49,8 +48,8 @@ impl AppState {
         Self {
             db,
             id_gen: id_gen.clone(),
-            auth_service: AuthService::new(user_repo, id_gen.clone()),
-            guild_service: GuildService::new(guild_repo),
+            auth_service: AuthService::new(user_repo.clone(), id_gen.clone()),
+            guild_service: GuildService::new(guild_repo, id_gen.clone()),
             channel_service: ChannelService::new(channel_repo.clone(), member_repo.clone()),
             message_service: MessageService::new(
                 message_repo,
@@ -59,7 +58,7 @@ impl AppState {
                 channel_seq_repo,
                 id_gen.clone(),
             ),
-            read_service: ReadService::new(read_state_repo, channel_repo, member_repo),
+            read_service: ReadService::new(read_state_repo, channel_repo, member_repo.clone()),
         }
     }
 }

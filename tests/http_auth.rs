@@ -82,8 +82,7 @@ async fn register_and_login() {
         login_text
     );
 
-    let login_body: serde_json::Value =
-        serde_json::from_str(&login_text).expect("login json");
+    let login_body: serde_json::Value = serde_json::from_str(&login_text).expect("login json");
     assert!(login_body["token"].as_str().unwrap_or("").len() > 10);
 
     let dup = client

@@ -11,12 +11,12 @@ use axum::extract::{FromRequestParts, State};
 use axum::http::{header, request::Parts, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::{Deserialize, Serialize};
 use protocol::ErrorCode;
+use serde::{Deserialize, Serialize};
 
-use crate::infra::jwt::decode_token;
 use crate::app_state::SharedState;
 use crate::http::error::json_error;
+use crate::infra::jwt::decode_token;
 use crate::service::auth_service::AuthError;
 
 #[derive(Deserialize)]
@@ -80,9 +80,11 @@ pub async fn register(
         .await
     {
         Ok((token, user_id)) => Json(RegisterResponse { token, user_id }).into_response(),
-        Err(AuthError::UserExists) => {
-            json_error(StatusCode::CONFLICT, ErrorCode::UserExists, "user already exists")
-        }
+        Err(AuthError::UserExists) => json_error(
+            StatusCode::CONFLICT,
+            ErrorCode::UserExists,
+            "user already exists",
+        ),
         Err(AuthError::InvalidCredentials) => json_error(
             StatusCode::BAD_REQUEST,
             ErrorCode::InvalidCredentials,
@@ -123,15 +125,13 @@ where
                 )
             })?;
 
-        let token = auth_header
-            .strip_prefix("Bearer ")
-            .ok_or_else(|| {
-                json_error(
-                    StatusCode::UNAUTHORIZED,
-                    ErrorCode::Unauthorized,
-                    "invalid authorization",
-                )
-            })?;
+        let token = auth_header.strip_prefix("Bearer ").ok_or_else(|| {
+            json_error(
+                StatusCode::UNAUTHORIZED,
+                ErrorCode::Unauthorized,
+                "invalid authorization",
+            )
+        })?;
 
         let claims = decode_token(token).map_err(|_| {
             json_error(
@@ -141,6 +141,8 @@ where
             )
         })?;
 
-        Ok(AuthUser { user_id: claims.sub })
+        Ok(AuthUser {
+            user_id: claims.sub,
+        })
     }
 }

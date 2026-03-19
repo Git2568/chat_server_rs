@@ -14,11 +14,7 @@ impl MemberRepo {
         Self { pool }
     }
 
-    pub async fn is_guild_member(
-        &self,
-        user_id: i64,
-        guild_id: i64,
-    ) -> Result<bool, sqlx::Error> {
+    pub async fn is_guild_member(&self, user_id: i64, guild_id: i64) -> Result<bool, sqlx::Error> {
         let record = sqlx::query_scalar!(
             r#"
             SELECT 1 as "one!"
@@ -92,4 +88,5 @@ impl MemberRepo {
 
         Ok(result.rows_affected())
     }
+
 }

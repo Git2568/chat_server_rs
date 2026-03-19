@@ -14,7 +14,7 @@ pub enum ChannelType {
 }
 
 impl TryFrom<i16> for ChannelType {
-    type Error = ();
+    type Error = &'static str;
 
     fn try_from(value: i16) -> Result<Self, Self::Error> {
         match value {
@@ -22,7 +22,7 @@ impl TryFrom<i16> for ChannelType {
             2 => Ok(ChannelType::Dm),
             3 => Ok(ChannelType::GroupDm),
             4 => Ok(ChannelType::Announcement),
-            _ => Err(()),
+            _ => Err("invalid channel_type"),
         }
     }
 }

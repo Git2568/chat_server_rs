@@ -37,4 +37,68 @@ impl GuildRepo {
 
         Ok(records)
     }
+
+    pub async fn create_guild_with_owner(
+        &self,
+        guild_id: i64,
+        owner_user_id: i64,
+        name: &str,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO guilds (id, name, owner_user_id, created_at)
+            VALUES ($1, $2, $3, NOW())
+            "#,
+        )
+        .bind(guild_id)
+        .bind(name)
+        .bind(owner_user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO guild_members (guild_id, user_id, role_bits, joined_at)
+            VALUES ($1, $2, 0, NOW())
+            "#,
+        )
+        .bind(guild_id)
+        .bind(owner_user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn find_owner_user_id(&self, guild_id: i64) -> Result<Option<i64>, sqlx::Error> {
+        let owner_user_id = sqlx::query_scalar!(
+            r#"
+            SELECT owner_user_id
+            FROM guilds
+            WHERE id = $1
+            "#,
+            guild_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(owner_user_id)
+    }
+
+    pub async fn delete_guild(&self, guild_id: i64) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query!(
+            r#"
+            DELETE FROM guilds
+            WHERE id = $1
+            "#,
+            guild_id
+        )
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
 }

@@ -11,11 +11,13 @@ use protocol::client::{
     ClientEnvelope, ClientOp, FetchHistoryReq, HeartbeatReq, HelloReq, IdentifyReq, JoinChannelReq,
     LeaveChannelReq, MarkReadReq, ResumeReq, SendMessageReq, TypingReq,
 };
+use protocol::model::{
+    ChannelView, MessageView, PresenceEvent, ReadyEvent, ResumedEvent, UserTypingEvent, UserView,
+};
 use protocol::server::{
     ErrorEvent, HeartbeatAck, HelloAck, HistoryChunkEvent, MessageCreatedEvent, ReadUpdatedEvent,
     ServerEnvelope, ServerOp,
 };
-use protocol::model::{ChannelView, MessageView, PresenceEvent, ReadyEvent, ResumedEvent, UserTypingEvent, UserView};
 use protocol::ErrorCode;
 use std::env;
 use std::fs;
@@ -301,39 +303,136 @@ fn main() {
     let shared_dir = base_dir.join("shared");
 
     let files = [
-        (client_dir.join("hello.json"), serde_json::to_string_pretty(&client_hello).expect("serialize client hello")),
-        (client_dir.join("identify.json"), serde_json::to_string_pretty(&client_identify).expect("serialize client identify")),
-        (client_dir.join("resume.json"), serde_json::to_string_pretty(&client_resume).expect("serialize client resume")),
-        (client_dir.join("heartbeat.json"), serde_json::to_string_pretty(&client_heartbeat).expect("serialize client heartbeat")),
-        (client_dir.join("send_message.json"), serde_json::to_string_pretty(&client_send_message).expect("serialize client send_message")),
-        (client_dir.join("fetch_history.json"), serde_json::to_string_pretty(&client_fetch_history).expect("serialize client fetch_history")),
-        (client_dir.join("mark_read.json"), serde_json::to_string_pretty(&client_mark_read).expect("serialize client mark_read")),
-        (client_typings_dir.join("start.json"), serde_json::to_string_pretty(&client_typing_start).expect("serialize client typing_start")),
-        (client_typings_dir.join("stop.json"), serde_json::to_string_pretty(&client_typing_stop).expect("serialize client typing_stop")),
-        (client_dir.join("join_channel.json"), serde_json::to_string_pretty(&client_join_channel).expect("serialize client join_channel")),
-        (client_dir.join("leave_channel.json"), serde_json::to_string_pretty(&client_leave_channel).expect("serialize client leave_channel")),
-        (server_responses_dir.join("hello_ack.json"), serde_json::to_string_pretty(&server_hello_ack).expect("serialize server hello_ack")),
-        (server_responses_dir.join("heartbeat_ack.json"), serde_json::to_string_pretty(&server_heartbeat_ack).expect("serialize server heartbeat_ack")),
-        (server_events_dir.join("ready.json"), serde_json::to_string_pretty(&server_ready).expect("serialize server ready")),
-        (server_events_dir.join("resumed.json"), serde_json::to_string_pretty(&server_resumed).expect("serialize server resumed")),
-        (server_events_dir.join("message_created.json"), serde_json::to_string_pretty(&server_message_created).expect("serialize server message_created")),
-        (server_events_dir.join("history_chunk.json"), serde_json::to_string_pretty(&server_history_chunk).expect("serialize server history_chunk")),
-        (server_events_dir.join("read_updated.json"), serde_json::to_string_pretty(&server_read_updated).expect("serialize server read_updated")),
-        (server_events_dir.join("presence_updated.json"), serde_json::to_string_pretty(&server_presence_updated).expect("serialize server presence_updated")),
-        (server_events_dir.join("user_typing.json"), serde_json::to_string_pretty(&server_user_typing).expect("serialize server user_typing")),
-        (server_errors_dir.join("invalid_token.json"), serde_json::to_string_pretty(&server_error_invalid_token).expect("serialize server error invalid_token")),
-        (server_errors_dir.join("rate_limited.json"), serde_json::to_string_pretty(&server_error_rate_limited).expect("serialize server error rate_limited")),
-        (server_errors_dir.join("channel_not_found.json"), serde_json::to_string_pretty(&server_error_channel_not_found).expect("serialize server error channel_not_found")),
-        (server_responses_dir.join("fetch_history_chunk.json"), serde_json::to_string_pretty(&server_history_chunk).expect("serialize server fetch_history_chunk")),
-        (shared_dir.join("message_view.json"), serde_json::to_string_pretty(&message).expect("serialize shared message_view")),
-        (shared_dir.join("user_view.json"), serde_json::to_string_pretty(&user).expect("serialize shared user_view")),
-        (shared_dir.join("channel_view.json"), serde_json::to_string_pretty(&channel).expect("serialize shared channel_view")),
+        (
+            client_dir.join("hello.json"),
+            serde_json::to_string_pretty(&client_hello).expect("serialize client hello"),
+        ),
+        (
+            client_dir.join("identify.json"),
+            serde_json::to_string_pretty(&client_identify).expect("serialize client identify"),
+        ),
+        (
+            client_dir.join("resume.json"),
+            serde_json::to_string_pretty(&client_resume).expect("serialize client resume"),
+        ),
+        (
+            client_dir.join("heartbeat.json"),
+            serde_json::to_string_pretty(&client_heartbeat).expect("serialize client heartbeat"),
+        ),
+        (
+            client_dir.join("send_message.json"),
+            serde_json::to_string_pretty(&client_send_message)
+                .expect("serialize client send_message"),
+        ),
+        (
+            client_dir.join("fetch_history.json"),
+            serde_json::to_string_pretty(&client_fetch_history)
+                .expect("serialize client fetch_history"),
+        ),
+        (
+            client_dir.join("mark_read.json"),
+            serde_json::to_string_pretty(&client_mark_read).expect("serialize client mark_read"),
+        ),
+        (
+            client_typings_dir.join("start.json"),
+            serde_json::to_string_pretty(&client_typing_start)
+                .expect("serialize client typing_start"),
+        ),
+        (
+            client_typings_dir.join("stop.json"),
+            serde_json::to_string_pretty(&client_typing_stop)
+                .expect("serialize client typing_stop"),
+        ),
+        (
+            client_dir.join("join_channel.json"),
+            serde_json::to_string_pretty(&client_join_channel)
+                .expect("serialize client join_channel"),
+        ),
+        (
+            client_dir.join("leave_channel.json"),
+            serde_json::to_string_pretty(&client_leave_channel)
+                .expect("serialize client leave_channel"),
+        ),
+        (
+            server_responses_dir.join("hello_ack.json"),
+            serde_json::to_string_pretty(&server_hello_ack).expect("serialize server hello_ack"),
+        ),
+        (
+            server_responses_dir.join("heartbeat_ack.json"),
+            serde_json::to_string_pretty(&server_heartbeat_ack)
+                .expect("serialize server heartbeat_ack"),
+        ),
+        (
+            server_events_dir.join("ready.json"),
+            serde_json::to_string_pretty(&server_ready).expect("serialize server ready"),
+        ),
+        (
+            server_events_dir.join("resumed.json"),
+            serde_json::to_string_pretty(&server_resumed).expect("serialize server resumed"),
+        ),
+        (
+            server_events_dir.join("message_created.json"),
+            serde_json::to_string_pretty(&server_message_created)
+                .expect("serialize server message_created"),
+        ),
+        (
+            server_events_dir.join("history_chunk.json"),
+            serde_json::to_string_pretty(&server_history_chunk)
+                .expect("serialize server history_chunk"),
+        ),
+        (
+            server_events_dir.join("read_updated.json"),
+            serde_json::to_string_pretty(&server_read_updated)
+                .expect("serialize server read_updated"),
+        ),
+        (
+            server_events_dir.join("presence_updated.json"),
+            serde_json::to_string_pretty(&server_presence_updated)
+                .expect("serialize server presence_updated"),
+        ),
+        (
+            server_events_dir.join("user_typing.json"),
+            serde_json::to_string_pretty(&server_user_typing)
+                .expect("serialize server user_typing"),
+        ),
+        (
+            server_errors_dir.join("invalid_token.json"),
+            serde_json::to_string_pretty(&server_error_invalid_token)
+                .expect("serialize server error invalid_token"),
+        ),
+        (
+            server_errors_dir.join("rate_limited.json"),
+            serde_json::to_string_pretty(&server_error_rate_limited)
+                .expect("serialize server error rate_limited"),
+        ),
+        (
+            server_errors_dir.join("channel_not_found.json"),
+            serde_json::to_string_pretty(&server_error_channel_not_found)
+                .expect("serialize server error channel_not_found"),
+        ),
+        (
+            server_responses_dir.join("fetch_history_chunk.json"),
+            serde_json::to_string_pretty(&server_history_chunk)
+                .expect("serialize server fetch_history_chunk"),
+        ),
+        (
+            shared_dir.join("message_view.json"),
+            serde_json::to_string_pretty(&message).expect("serialize shared message_view"),
+        ),
+        (
+            shared_dir.join("user_view.json"),
+            serde_json::to_string_pretty(&user).expect("serialize shared user_view"),
+        ),
+        (
+            shared_dir.join("channel_view.json"),
+            serde_json::to_string_pretty(&channel).expect("serialize shared channel_view"),
+        ),
     ];
 
     if check_mode {
         for (path, output) in files.iter() {
-            let existing = fs::read_to_string(path)
-                .unwrap_or_else(|_| panic!("missing {}", path.display()));
+            let existing =
+                fs::read_to_string(path).unwrap_or_else(|_| panic!("missing {}", path.display()));
             assert_eq!(
                 normalize_newlines(&existing),
                 normalize_newlines(output),
