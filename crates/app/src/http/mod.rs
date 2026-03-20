@@ -15,6 +15,7 @@ mod channel;
 mod error;
 mod health;
 mod message;
+mod user;
 
 // router 函数定义了 HTTP 路由
 // 它接受一个共享的应用状态并返回一个配置好的 Router 实例
@@ -24,6 +25,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/healthz", get(health::healthz))
         .route("/api/register", post(auth::register))
         .route("/api/login", post(auth::login))
+        .route("/api/me", get(user::get_me).patch(user::patch_me))
+        .route("/api/users/me", get(user::get_me))
         .route(
             "/api/guilds",
             get(channel::list_guilds).post(channel::create_guild),

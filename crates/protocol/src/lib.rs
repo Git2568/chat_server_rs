@@ -17,12 +17,17 @@ pub mod opcode;
 pub mod server;
 
 pub use channel_type::ChannelType;
-pub use client::{ClientEnvelope, ClientOp};
+pub use client::{
+    ClientEnvelope, ClientOp, FetchHistoryReq, HeartbeatReq, IdentifyReq, MarkReadReq,
+    SendMessageReq,
+};
 pub use error_code::ErrorCode;
-pub use model::ChannelView;
-pub use model::MessageView;
+pub use model::{ChannelView, MessageView, ReadyEvent, UserView};
 pub use opcode::OpCode;
-pub use server::{ServerEnvelope, ServerOp};
+pub use server::{
+    ErrorEvent, HeartbeatAck, HelloEvent, HistoryChunkEvent, MessageCreatedEvent, ReadUpdatedEvent,
+    ServerEnvelope, ServerOp,
+};
 
 pub fn protocol_hello() -> String {
     "protocol: hello".to_string()

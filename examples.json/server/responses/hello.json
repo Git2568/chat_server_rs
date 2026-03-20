@@ -1,0 +1,8 @@
+{
+  "op": "hello",
+  "seq": 1,
+  "data": {
+    "heartbeat_interval_ms": 45000,
+    "session_id": "sess-1"
+  }
+}

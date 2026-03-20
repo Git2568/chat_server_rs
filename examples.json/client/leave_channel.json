@@ -2,6 +2,6 @@
   "op": "leave_channel",
   "req_id": "req-6",
   "data": {
-    "channel_id": "ch-1"
+    "channel_id": 1001
   }
 }

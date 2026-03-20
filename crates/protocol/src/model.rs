@@ -10,21 +10,28 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserView {
     pub id: UserId,
-    pub name: String,
+    pub username: String,
+    pub display_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageView {
-    pub id: String,
-    pub channel_id: String,
+    pub id: u64,
+    pub channel_id: u64,
     pub author_id: UserId,
     pub content: String,
-    pub seq: i64,
+    pub seq_in_channel: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_msg_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<u64>,
+    pub created_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelView {
-    pub id: String,
+    pub id: u64,
+    pub guild_id: Option<u64>,
     pub name: String,
 }
 
@@ -48,7 +55,7 @@ pub struct PresenceEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserTypingEvent {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub user_id: UserId,
     pub is_typing: bool,
 }

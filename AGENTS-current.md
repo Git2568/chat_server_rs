@@ -1,72 +1,127 @@
-# AGENTS-current.md
+﻿# AGENTS-current.md
 
 ## 当前进度概览
 
-- 已接入真实 DB 的能力
-  - 认证：注册/登录（JWT）
-  - guild：按成员关系查询
-  - channel：按 guild 或用户可访问查询
-  - channel_members：加入/退出（仅允许本人）
-  - messages：发送/拉取（含 `client_msg_id` 幂等、`seq_in_channel` 分配）
-  - read_cursors：mark_read（含成员校验）
-- HTTP 已支持
-  - `POST /api/register`
-  - `POST /api/login`
-  - `GET /api/guilds`
-  - `GET /api/guilds/:id/channels?channel_type=`
-  - `GET /api/channels`
-  - `GET /api/channels/:id`
-  - `POST /api/channels/:id/members`
-  - `POST /api/channels/:id/members/leave`
-  - `GET /api/channels/:id/messages?before_seq=&limit=`
-  - `POST /api/channels/:id/messages`
-  - `POST /api/channels/:id/read`
-- HTTP 错误码已统一，与 WS 协议共用 `ErrorCode`
-- `client_msg_id` 已强制必填，并增加格式和长度校验
+### 已接入真实 DB 的能力
+
+- 认证：注册 / 登录（JWT）
+- guild：按成员关系查询，支持创建 / 删除
+- channel：按 guild 或用户可访问关系查询
+- channel_members：加入 / 退出（当前仅允许本人）
+- messages：发送 / 拉取
+  - 已包含 `client_msg_id` 幂等
+  - 已包含 `seq_in_channel` 分配
+  - 已包含 `reply_to_message_id` 同频道校验
+- read_cursors：`mark_read`（含成员校验）
+- users：支持读取和更新“自己的资料”
+  - `GET /api/me`
+  - `GET /api/users/me`
+  - `PATCH /api/me`
+
+### HTTP 当前已支持
+
+- `POST /api/register`
+- `POST /api/login`
+- `GET /api/me`
+- `GET /api/users/me`
+- `PATCH /api/me`
+- `GET /api/guilds`
+- `POST /api/guilds`
+- `DELETE /api/guilds/:id`
+- `GET /api/guilds/:id/channels?channel_type=`
+- `GET /api/channels`
+- `GET /api/channels/:id`
+- `POST /api/channels/:id/members`
+- `POST /api/channels/:id/members/leave`
+- `GET /api/channels/:id/messages?before_seq=&limit=`
+- `POST /api/channels/:id/messages`
+- `POST /api/channels/:id/read`
+
+### 协议 / protocol 当前状态
+
+- 已完成一轮“聊天 MVP 导向”的协议整理
+- 明确了 MVP 主链路实际支持的 op：
+  - client：`identify` / `heartbeat` / `send_message` / `fetch_history` / `mark_read`
+  - server：`hello` / `ready` / `heartbeat_ack` / `message_created` / `history_chunk` / `read_updated` / `error`
+- 预留但暂不进入 MVP 主链路的 op / event 仍保留结构：
+  - `resume` / `resumed`
+  - `presence_updated`
+  - `user_typing`
+  - `join_channel` / `leave_channel`
+- 协议共享模型已对齐聊天核心术语：
+  - `MessageView` 使用 `seq_in_channel`
+  - `SendMessageReq` 包含 `client_msg_id` / `reply_to_message_id`
+  - `ChannelView` 增加 `guild_id`
+  - 协议中的 ID 统一为数值型（`u64` / `UserId`）
+- JSON 示例已重新生成
+- 协议示例测试已通过
+
+### 错误码与校验
+
+- HTTP / WS 共用 `ErrorCode`
+- `client_msg_id` 已强制必填，并增加格式 / 长度校验
 - `reply_to_message_id` 已增加“同频道”校验
-- 新增 `docs/ERROR_CODES.md`
-- 测试已使用仓库级 schema 隔离（每次测试创建独立 schema）
-- WebSocket 仍为 skeleton
-- 协议 V2/Phase2 仅保留结构，未进入业务实现
-- migrations 已含 `0001_init.sql` 与增量迁移（注意避免修改已应用迁移）
-- 二进制名称为 `chat-server-rs`，Windows 图标自动嵌入
+- `PATCH /api/me` 已增加输入校验：
+  - `display_name`：去首尾空白、非空、长度限制、拒绝控制字符
+  - `avatar_url`：去首尾空白、长度限制、仅允许 `http/https`、拒绝控制字符
+- 用户资料更新使用参数化 SQL，避免注入风险
 
-## 短期计划（1-2 周）
+### 测试与工程状态
 
-1. 补齐 WS 主链路
-   - identify / hello / heartbeat / ready
-   - send_message / fetch_history / mark_read
-2. 抽取统一日志字段
-   - HTTP 与 WS 保持一致（req_id/user_id/channel_id/message_id）
-3. 补充测试
-   - MessageService / ReadService / ChannelService 单测
-   - WS 路径测试覆盖 identify/send_message/fetch_history/mark_read
+- 协议示例测试已通过：`protocol_examples_match_expected_fields`
+- `cargo check` 当前通过
+- WebSocket 仍为 skeleton，尚未打通业务主链路
+- Phase2 / V2 结构仍仅保留协议形状，未进入业务实现
+- migrations 已包含 `0001_init.sql` 与后续增量迁移
+- 二进制名称为 `chat-server-rs`
 
-## HTTP 接口任务
+## 当前判断
 
-1. 读游标语义对齐 seq_in_channel
+项目应停止扩散到用户状态、presence、调试开关、他人资料查看等支线，集中推进 Chat 核心闭环。
 
-- 设计要求是 last_read_seq（单调递增），但现在 HTTP/Service/Repo/DB 用的是 last_read_message_id。
-- 将设计中的 last_read_seq 改为 last_read_message_id 即可，因为代码中大多数都是 last_read_message_id 来实现的。
+当前最重要的未完成部分不是 HTTP 边角，而是：
 
-2. send_message 的幂等规则落地一致
+1. `MessageService` 与 `protocol::MessageView` 的最终对齐
+2. WebSocket 主链路打通
+3. 以 `identify / send_message / fetch_history / mark_read` 为核心的端到端闭环
 
-- 已完成：client_msg_id 必填、格式/长度校验、错误码统一，测试覆盖去重。
+## 短期计划（下一阶段）
 
-3. reply_to_message_id 的合法性校验
+### 1. 打实 Chat 核心服务层
 
-- 已完成：Service 层校验 reply_to 属于同一 channel_id，否则返回 REPLY_TO_NOT_FOUND。
+- 对齐 `MessageService` 的输入 / 输出到当前 `protocol` 结构
+- 明确 `send_message` 返回结构与 fanout 结构
+- 统一 `fetch_history` 的分页语义与 `before_seq` / `limit`
+- 明确 `mark_read` 的协议语义是否继续使用 `last_read_seq`
 
-4. 统一 HTTP 错误码与响应结构
+### 2. 打通 WS MVP 主链路
 
-- 已完成：HTTP/WS 共用 `ErrorCode`，HTTP 统一错误响应结构。
+- server -> client：`hello`
+- client -> server：`identify`
+- client -> server：`heartbeat`
+- client -> server：`send_message`
+- client -> server：`fetch_history`
+- client -> server：`mark_read`
+- server -> client：`ready`
+- server -> client：`heartbeat_ack`
+- server -> client：`message_created`
+- server -> client：`history_chunk`
+- server -> client：`read_updated`
 
-5. 请求参数与数据边界校验
+### 3. 补齐围绕 Chat 的测试
 
-- 建议补齐：用户名/密码长度、content 长度、limit 上限、channel_type 合法值、before_seq 下界。
-- 对齐设计目标，减少“隐藏 500”。
+- `MessageService` 单测
+- `fetch_history` / `mark_read` 语义测试
+- WS identify / send_message / fetch_history / mark_read 路径测试
+- 协议 JSON 示例继续作为回归基线
 
-6. HTTP 测试覆盖补齐
+## 暂不推进的内容
 
-- 已完成：频道加入/退出、client_msg_id 校验+去重、reply_to 同频道、mark_read 单调性、smoke。
-- 新增测试文件：tests/http_client_msg_id.rs、tests/http_channel_membership.rs、tests/http_reply_to.rs、tests/http_mark_read.rs
+以下内容目前都不要进入主路径：
+
+- `resume / resumed / ack / replay`
+- `presence / typing` 真实业务实现
+- “查看他人资料”接口
+- 开发者调试开关 / settings 分层
+- 用户状态系统（在线 / 忙碌 / 离开 / 离线 / ban）
+- 附件、编辑、删除、分布式 fanout

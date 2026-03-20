@@ -8,7 +8,8 @@
 //! - ClientEnvelope<T> MUST stay distinct from ServerEnvelope<T>.
 //!   Reason: semantics differ; unifying causes null-heavy payloads and loses type-level separation.
 //! - Metadata stays semi-flat (req_id/seq/ack_seq) and uses skip-None to keep JSON readable.
-//! - JSON examples + compatibility tests + CI automation + TS types are mandatory follow-ups.
+//! - MVP supported requests: identify / heartbeat / send_message / fetch_history / mark_read.
+//! - Other request ops stay reserved for later phases and must not enter the MVP main path.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,19 @@ pub enum ClientOp {
     TypingStop,
     JoinChannel,
     LeaveChannel,
+}
+
+impl ClientOp {
+    pub fn is_mvp_supported(self) -> bool {
+        matches!(
+            self,
+            ClientOp::Identify
+                | ClientOp::Heartbeat
+                | ClientOp::SendMessage
+                | ClientOp::FetchHistory
+                | ClientOp::MarkRead
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,34 +84,38 @@ pub struct HeartbeatReq {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendMessageReq {
-    pub channel_id: String,
+    pub channel_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_msg_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<u64>,
     pub content: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FetchHistoryReq {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub before_seq: Option<i64>,
     pub limit: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarkReadReq {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub last_read_seq: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TypingReq {
-    pub channel_id: String,
+    pub channel_id: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JoinChannelReq {
-    pub channel_id: String,
+    pub channel_id: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LeaveChannelReq {
-    pub channel_id: String,
+    pub channel_id: u64,
 }

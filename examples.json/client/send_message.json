@@ -2,7 +2,9 @@
   "op": "send_message",
   "req_id": "req-2",
   "data": {
-    "channel_id": "ch-1",
+    "channel_id": 1001,
+    "client_msg_id": "cli-msg-1",
+    "reply_to_message_id": 9000,
     "content": "hello world"
   }
 }

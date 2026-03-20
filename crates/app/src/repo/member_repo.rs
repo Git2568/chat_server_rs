@@ -88,5 +88,4 @@ impl MemberRepo {
 
         Ok(result.rows_affected())
     }
-
 }

@@ -22,6 +22,7 @@ use crate::service::channel_service::ChannelService;
 use crate::service::guild_service::GuildService;
 use crate::service::message_service::MessageService;
 use crate::service::read_service::ReadService;
+use crate::service::user_service::UserService;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -32,6 +33,7 @@ pub struct AppState {
     pub channel_service: ChannelService,
     pub message_service: MessageService,
     pub read_service: ReadService,
+    pub user_service: UserService,
 }
 
 impl AppState {
@@ -59,6 +61,7 @@ impl AppState {
                 id_gen.clone(),
             ),
             read_service: ReadService::new(read_state_repo, channel_repo, member_repo.clone()),
+            user_service: UserService::new(user_repo),
         }
     }
 }

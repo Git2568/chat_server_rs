@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 pub enum EventKind {
     Ready,
     MessageCreate,
+    HistoryChunk,
+    ReadUpdated,
     MessageUpdate,
     MessageDelete,
     PresenceUpdate,
+    UserTyping,
 }

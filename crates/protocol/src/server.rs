@@ -7,7 +7,8 @@
 //! - ServerEnvelope<T> MUST stay distinct from ClientEnvelope<T>.
 //!   Reason: semantics differ; unifying causes null-heavy payloads and loses type-level separation.
 //! - Metadata stays semi-flat (req_id/seq/ack_seq) and uses skip-None to keep JSON readable.
-//! - JSON examples + compatibility tests + CI automation + TS types are mandatory follow-ups.
+//! - MVP supported server ops: hello / ready / heartbeat_ack / message_created / history_chunk / read_updated / error.
+//! - Presence/typing/resume stay reserved until later phases.
 
 use crate::error_code::ErrorCode;
 use crate::model::MessageView;
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerOp {
-    HelloAck,
+    Hello,
     Ready,
     Resumed,
     HeartbeatAck,
@@ -26,6 +27,21 @@ pub enum ServerOp {
     PresenceUpdated,
     UserTyping,
     Error,
+}
+
+impl ServerOp {
+    pub fn is_mvp_supported(self) -> bool {
+        matches!(
+            self,
+            ServerOp::Hello
+                | ServerOp::Ready
+                | ServerOp::HeartbeatAck
+                | ServerOp::MessageCreated
+                | ServerOp::HistoryChunk
+                | ServerOp::ReadUpdated
+                | ServerOp::Error
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,7 +61,7 @@ pub struct ServerEnvelope<T> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HelloAck {
+pub struct HelloEvent {
     pub heartbeat_interval_ms: u64,
     pub session_id: Option<String>,
 }
@@ -57,20 +73,20 @@ pub struct HeartbeatAck {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageCreatedEvent {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub message: MessageView,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryChunkEvent {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub messages: Vec<MessageView>,
     pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadUpdatedEvent {
-    pub channel_id: String,
+    pub channel_id: u64,
     pub user_id: common::UserId,
     pub last_read_seq: i64,
 }

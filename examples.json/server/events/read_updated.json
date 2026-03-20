@@ -2,7 +2,7 @@
   "op": "read_updated",
   "seq": 11,
   "data": {
-    "channel_id": "ch-1",
+    "channel_id": 1001,
     "user_id": 42,
     "last_read_seq": 10
   }

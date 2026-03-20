@@ -4,7 +4,7 @@
 //! Summary: User repository (Postgres).
 //! Comment: Only data access here.
 
-use sqlx::PgPool;
+use sqlx::{FromRow, PgPool};
 
 #[derive(Clone)]
 pub struct UserRepo {
@@ -17,6 +17,15 @@ pub struct UserRecord {
     pub id: i64,
     pub username: String,
     pub password_hash: String,
+}
+
+#[derive(Clone, FromRow)]
+pub struct UserProfileRecord {
+    pub id: i64,
+    pub username: String,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    pub status: i16,
 }
 
 impl UserRepo {
@@ -66,5 +75,47 @@ impl UserRepo {
         Ok(())
     }
 
-}
+    pub async fn find_profile_by_id(
+        &self,
+        user_id: i64,
+    ) -> Result<Option<UserProfileRecord>, sqlx::Error> {
+        let record = sqlx::query_as::<_, UserProfileRecord>(
+            r#"
+            SELECT id, username, display_name, avatar_url, status
+            FROM users
+            WHERE id = $1
+            "#,
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
 
+        Ok(record)
+    }
+
+    pub async fn update_profile(
+        &self,
+        user_id: i64,
+        display_name: Option<&str>,
+        avatar_url: Option<&str>,
+    ) -> Result<Option<UserProfileRecord>, sqlx::Error> {
+        let record = sqlx::query_as::<_, UserProfileRecord>(
+            r#"
+            UPDATE users
+            SET
+                display_name = COALESCE($2, display_name),
+                avatar_url = COALESCE($3, avatar_url),
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, username, display_name, avatar_url, status
+            "#,
+        )
+        .bind(user_id)
+        .bind(display_name)
+        .bind(avatar_url)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(record)
+    }
+}

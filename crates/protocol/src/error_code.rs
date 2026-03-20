@@ -12,6 +12,7 @@ pub enum ErrorCode {
     InvalidContent,
     InvalidCredentials,
     UserExists,
+    UserNotFound,
     Unauthorized,
     ChannelNotFound,
     ChannelMemberNotFound,

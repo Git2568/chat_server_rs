@@ -3,14 +3,17 @@
   "req_id": "req-3",
   "seq": 10,
   "data": {
-    "channel_id": "ch-1",
+    "channel_id": 1001,
     "messages": [
       {
-        "id": "msg-1",
-        "channel_id": "ch-1",
+        "id": 9001,
+        "channel_id": 1001,
         "author_id": 42,
         "content": "hello world",
-        "seq": 2
+        "seq_in_channel": 2,
+        "client_msg_id": "cli-msg-1",
+        "reply_to_message_id": 9000,
+        "created_at_ms": 1710000000000
       }
     ],
     "has_more": true

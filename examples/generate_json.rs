@@ -15,7 +15,7 @@ use protocol::model::{
     ChannelView, MessageView, PresenceEvent, ReadyEvent, ResumedEvent, UserTypingEvent, UserView,
 };
 use protocol::server::{
-    ErrorEvent, HeartbeatAck, HelloAck, HistoryChunkEvent, MessageCreatedEvent, ReadUpdatedEvent,
+    ErrorEvent, HeartbeatAck, HelloEvent, HistoryChunkEvent, MessageCreatedEvent, ReadUpdatedEvent,
     ServerEnvelope, ServerOp,
 };
 use protocol::ErrorCode;
@@ -75,7 +75,9 @@ fn main() {
         seq: None,
         ack_seq: None,
         data: SendMessageReq {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
+            client_msg_id: Some("cli-msg-1".to_string()),
+            reply_to_message_id: Some(9000),
             content: "hello world".to_string(),
         },
     };
@@ -86,7 +88,7 @@ fn main() {
         seq: None,
         ack_seq: None,
         data: FetchHistoryReq {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             before_seq: Some(10),
             limit: Some(50),
         },
@@ -98,7 +100,7 @@ fn main() {
         seq: None,
         ack_seq: None,
         data: MarkReadReq {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             last_read_seq: 10,
         },
     };
@@ -108,9 +110,7 @@ fn main() {
         req_id: None,
         seq: None,
         ack_seq: None,
-        data: TypingReq {
-            channel_id: "ch-1".to_string(),
-        },
+        data: TypingReq { channel_id: 1001 },
     };
 
     let client_typing_stop = ClientEnvelope {
@@ -118,9 +118,7 @@ fn main() {
         req_id: None,
         seq: None,
         ack_seq: None,
-        data: TypingReq {
-            channel_id: "ch-1".to_string(),
-        },
+        data: TypingReq { channel_id: 1001 },
     };
 
     let client_join_channel = ClientEnvelope {
@@ -128,9 +126,7 @@ fn main() {
         req_id: Some("req-5".to_string()),
         seq: None,
         ack_seq: None,
-        data: JoinChannelReq {
-            channel_id: "ch-1".to_string(),
-        },
+        data: JoinChannelReq { channel_id: 1001 },
     };
 
     let client_leave_channel = ClientEnvelope {
@@ -138,17 +134,15 @@ fn main() {
         req_id: Some("req-6".to_string()),
         seq: None,
         ack_seq: None,
-        data: LeaveChannelReq {
-            channel_id: "ch-1".to_string(),
-        },
+        data: LeaveChannelReq { channel_id: 1001 },
     };
 
     let server_hello_ack = ServerEnvelope {
-        op: ServerOp::HelloAck,
+        op: ServerOp::Hello,
         req_id: None,
         seq: Some(1),
         ack_seq: None,
-        data: HelloAck {
+        data: HelloEvent {
             heartbeat_interval_ms: 45_000,
             session_id: Some("sess-1".to_string()),
         },
@@ -156,15 +150,19 @@ fn main() {
 
     let user = UserView {
         id: common::UserId(42),
-        name: "alice".to_string(),
+        username: "alice".to_string(),
+        display_name: "Alice".to_string(),
     };
 
     let message = MessageView {
-        id: "msg-1".to_string(),
-        channel_id: "ch-1".to_string(),
+        id: 9001,
+        channel_id: 1001,
         author_id: user.id,
         content: "hello world".to_string(),
-        seq: 2,
+        seq_in_channel: 2,
+        client_msg_id: Some("cli-msg-1".to_string()),
+        reply_to_message_id: Some(9000),
+        created_at_ms: 1_710_000_000_000,
     };
 
     let server_ready = ServerEnvelope {
@@ -203,7 +201,7 @@ fn main() {
         seq: Some(2),
         ack_seq: None,
         data: MessageCreatedEvent {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             message: message.clone(),
         },
     };
@@ -214,7 +212,7 @@ fn main() {
         seq: Some(10),
         ack_seq: None,
         data: HistoryChunkEvent {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             messages: vec![message.clone()],
             has_more: true,
         },
@@ -226,7 +224,7 @@ fn main() {
         seq: Some(11),
         ack_seq: None,
         data: ReadUpdatedEvent {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             user_id: user.id,
             last_read_seq: 10,
         },
@@ -249,7 +247,7 @@ fn main() {
         seq: Some(13),
         ack_seq: None,
         data: UserTypingEvent {
-            channel_id: "ch-1".to_string(),
+            channel_id: 1001,
             user_id: user.id,
             is_typing: true,
         },
@@ -289,7 +287,8 @@ fn main() {
     };
 
     let channel = ChannelView {
-        id: "ch-1".to_string(),
+        id: 1001,
+        guild_id: Some(7001),
         name: "general".to_string(),
     };
 
@@ -354,8 +353,8 @@ fn main() {
                 .expect("serialize client leave_channel"),
         ),
         (
-            server_responses_dir.join("hello_ack.json"),
-            serde_json::to_string_pretty(&server_hello_ack).expect("serialize server hello_ack"),
+            server_responses_dir.join("hello.json"),
+            serde_json::to_string_pretty(&server_hello_ack).expect("serialize server hello"),
         ),
         (
             server_responses_dir.join("heartbeat_ack.json"),

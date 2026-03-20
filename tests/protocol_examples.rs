@@ -6,7 +6,7 @@
 
 use protocol::client::{ClientEnvelope, ClientOp, HeartbeatReq, IdentifyReq, SendMessageReq};
 use protocol::model::MessageView;
-use protocol::server::{HelloAck, MessageCreatedEvent, ServerEnvelope, ServerOp};
+use protocol::server::{HelloEvent, MessageCreatedEvent, ServerEnvelope, ServerOp};
 use protocol::ErrorCode;
 use serde::Deserialize;
 use std::fs;
@@ -36,8 +36,8 @@ fn protocol_examples_match_expected_fields() {
     let leave_channel: ClientEnvelope<protocol::client::LeaveChannelReq> =
         read_json("examples.json/client/leave_channel.json");
 
-    let hello_ack: ServerEnvelope<HelloAck> =
-        read_json("examples.json/server/responses/hello_ack.json");
+    let hello_ack: ServerEnvelope<HelloEvent> =
+        read_json("examples.json/server/responses/hello.json");
     let heartbeat_ack: ServerEnvelope<protocol::server::HeartbeatAck> =
         read_json("examples.json/server/responses/heartbeat_ack.json");
     let ready: ServerEnvelope<protocol::model::ReadyEvent> =
@@ -83,7 +83,12 @@ fn protocol_examples_match_expected_fields() {
     // Client: SendMessage
     assert!(matches!(send_message.op, ClientOp::SendMessage));
     assert_eq!(send_message.req_id.as_deref(), Some("req-2"));
-    assert_eq!(send_message.data.channel_id, "ch-1");
+    assert_eq!(send_message.data.channel_id, 1001);
+    assert_eq!(
+        send_message.data.client_msg_id.as_deref(),
+        Some("cli-msg-1")
+    );
+    assert_eq!(send_message.data.reply_to_message_id, Some(9000));
     assert_eq!(send_message.data.content, "hello world");
 
     // Client: Hello
@@ -100,7 +105,7 @@ fn protocol_examples_match_expected_fields() {
     // Client: FetchHistory
     assert!(matches!(fetch_history.op, ClientOp::FetchHistory));
     assert_eq!(fetch_history.req_id.as_deref(), Some("req-3"));
-    assert_eq!(fetch_history.data.channel_id, "ch-1");
+    assert_eq!(fetch_history.data.channel_id, 1001);
     assert_eq!(fetch_history.data.before_seq, Some(10));
     assert_eq!(fetch_history.data.limit, Some(50));
 
@@ -118,7 +123,7 @@ fn protocol_examples_match_expected_fields() {
     assert!(matches!(leave_channel.op, ClientOp::LeaveChannel));
 
     // Server: HelloAck
-    assert!(matches!(hello_ack.op, ServerOp::HelloAck));
+    assert!(matches!(hello_ack.op, ServerOp::Hello));
     assert_eq!(hello_ack.seq, Some(1));
     assert_eq!(hello_ack.data.heartbeat_interval_ms, 45_000);
     assert_eq!(hello_ack.data.session_id.as_deref(), Some("sess-1"));
@@ -139,11 +144,11 @@ fn protocol_examples_match_expected_fields() {
     assert!(matches!(message_created.op, ServerOp::MessageCreated));
     assert_eq!(message_created.seq, Some(2));
     let msg: &MessageView = &message_created.data.message;
-    assert_eq!(msg.id, "msg-1");
-    assert_eq!(msg.channel_id, "ch-1");
+    assert_eq!(msg.id, 9001);
+    assert_eq!(msg.channel_id, 1001);
     assert_eq!(msg.author_id.0, 42);
     assert_eq!(msg.content, "hello world");
-    assert_eq!(msg.seq, 2);
+    assert_eq!(msg.seq_in_channel, 2);
 
     // Server: HistoryChunk
     assert!(matches!(history_chunk.op, ServerOp::HistoryChunk));
@@ -179,21 +184,23 @@ fn protocol_examples_match_expected_fields() {
 
     // Server: fetch_history_chunk (legacy placement)
     assert!(matches!(fetch_history_chunk.op, ServerOp::HistoryChunk));
-    assert_eq!(fetch_history_chunk.data.channel_id, "ch-1");
+    assert_eq!(fetch_history_chunk.data.channel_id, 1001);
 
     // Shared: MessageView
-    assert_eq!(message_view.id, "msg-1");
-    assert_eq!(message_view.channel_id, "ch-1");
+    assert_eq!(message_view.id, 9001);
+    assert_eq!(message_view.channel_id, 1001);
     assert_eq!(message_view.author_id.0, 42);
     assert_eq!(message_view.content, "hello world");
-    assert_eq!(message_view.seq, 2);
+    assert_eq!(message_view.seq_in_channel, 2);
 
     // Shared: UserView
     assert_eq!(user_view.id.0, 42);
-    assert_eq!(user_view.name, "alice");
+    assert_eq!(user_view.username, "alice");
+    assert_eq!(user_view.display_name, "Alice");
 
     // Shared: ChannelView
-    assert_eq!(channel_view.id, "ch-1");
+    assert_eq!(channel_view.id, 1001);
+    assert_eq!(channel_view.guild_id, Some(7001));
     assert_eq!(channel_view.name, "general");
 }
 
