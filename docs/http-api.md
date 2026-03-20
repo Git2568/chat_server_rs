@@ -1,69 +1,305 @@
-**HTTP API (MVP)**
+**HTTP API (Current MVP)**
 
 Base URL: `http://{host}:{port}`
 
-All protected endpoints require header:
+All protected endpoints require:
+
 - `Authorization: Bearer <token>`
+
+All JSON errors use the same shape:
+
+```json
+{ "code": "FORBIDDEN", "message": "permission denied" }
+```
+
+Current implementation is HTTP-first. WebSocket is still skeleton and is not part of this document.
+
+---
+
+**Conventions**
+
+- IDs are numeric (`u64` in API payloads).
+- Protected endpoints require a valid JWT bearer token.
+- Guild channels are authorized by `guild_members`.
+- Independent channels (`guild_id = null`) are authorized by `channel_members`.
+- Guild channel membership is managed by guild membership.
+  Guild channels do not support join/leave channel operations.
+- Message history is returned in ascending `seq_in_channel` order.
+
+Channel type values:
+
+- `1` = `GuildText`
+- `2` = `Dm`
+- `3` = `GroupDm`
+- `4` = `Announcement`
+
+---
+
+**Health**
+
+`GET /healthz`
+
+- Auth required: no
+- Response:
+
+```json
+{ "status": "ok" }
+```
 
 ---
 
 **Auth**
 
 `POST /api/register`
+
+- Auth required: no
 - Body:
-  - `username` (string)
-  - `password` (string)
-  - `display_name` (string)
-- Response:
-  - `token` (string) JWT
-  - `user_id` (number)
+  - `username` (string, required)
+  - `password` (string, required)
+  - `display_name` (string, required)
+- Success:
+  - `200 OK`
+
+```json
+{
+  "token": "jwt",
+  "user_id": 123
+}
+```
+
+- Errors:
+  - `409 USER_EXISTS`
+  - `400 INVALID_CREDENTIALS`
+  - `500 INTERNAL_ERROR`
+
+Notes:
+
+- Current implementation does not expose detailed per-field validation errors for register.
+- On success, registration also returns a JWT.
 
 `POST /api/login`
+
+- Auth required: no
 - Body:
-  - `username` (string)
-  - `password` (string)
-- Response:
-  - `token` (string) JWT
-  - `user_id` (number)
+  - `username` (string, required)
+  - `password` (string, required)
+- Success:
+  - `200 OK`
+
+```json
+{
+  "token": "jwt",
+  "user_id": 123
+}
+```
+
+- Errors:
+  - `401 INVALID_CREDENTIALS`
+  - `500 INTERNAL_ERROR`
+
+Auth failures on protected endpoints:
+
+- Missing `Authorization` header:
+  - `401 UNAUTHORIZED`
+- Invalid bearer format:
+  - `401 UNAUTHORIZED`
+- Invalid / expired token:
+  - `401 UNAUTHORIZED`
+
+---
+
+**Current User**
+
+`GET /api/me`
+
+- Auth required: yes
+- Success:
+  - `200 OK`
+
+```json
+{
+  "id": 123,
+  "username": "alice",
+  "display_name": "Alice",
+  "avatar_url": "https://example.com/a.png",
+  "account_status": 1,
+  "presence_status": 0
+}
+```
+
+- Errors:
+  - `404 USER_NOT_FOUND`
+  - `500 INTERNAL_ERROR`
+
+`GET /api/users/me`
+
+- Same behavior and response shape as `GET /api/me`
+
+`PATCH /api/me`
+
+- Auth required: yes
+- Body:
+  - `display_name` (string, optional)
+  - `avatar_url` (string, optional)
+- Success:
+  - `200 OK`
+  - Returns the updated profile with the same shape as `GET /api/me`
+
+Status field semantics:
+
+- `account_status`
+  - source data is `users.status`
+  - external value is produced by a server-side enum mapping, not raw DB passthrough
+  - mapping:
+    - `1 = active`
+    - `2 = disabled`
+    - `3 = unverified`
+    - `4 = deleted`
+  - unknown DB values currently fall back to `2` (`disabled`)
+- `presence_status`
+  - returned as numeric enum
+  - mapping:
+    - `0 = unknown`
+    - `1 = online`
+    - `2 = offline`
+    - `3 = idle`
+    - `4 = dnd`
+  - current implementation always returns `0`
+  - presence storage is reserved for Redis, but Redis is not connected in the current MVP
+
+Validation rules:
+
+- `display_name`
+  - trimmed before validation
+  - must not be empty after trimming
+  - max length `64`
+  - control characters rejected
+- `avatar_url`
+  - trimmed before validation
+  - must not be empty after trimming
+  - max length `2048`
+  - must start with `http://` or `https://`
+  - control characters rejected
+- At least one updatable field must be provided
+
+Errors:
+
+- `400 INVALID_PARAMS` (`invalid display_name`)
+- `400 INVALID_PARAMS` (`invalid avatar_url`)
+- `400 INVALID_PARAMS` (`no updatable fields provided`)
+- `404 USER_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 ---
 
 **Guilds**
 
 `GET /api/guilds`
-- Auth required
-- Response: `[{ id, name }]`
+
+- Auth required: yes
+- Returns guilds where the current user is a `guild_members` member
+- Success:
+  - `200 OK`
+
+```json
+[
+  { "id": 1, "name": "example" }
+]
+```
 
 `POST /api/guilds`
 
-- Auth required
+- Auth required: yes
 - Body:
-  - `name` (string, required, trimmed, length 1..100)
-- Response:
+  - `name` (string, required)
+- Success:
   - `201 Created`
-  - `{ id, name }`
-- Error:
-  - `400 INVALID_PARAMS` (`invalid guild name`)
+
+```json
+{ "id": 1, "name": "example" }
+```
+
+Validation:
+
+- trimmed before validation
+- length must be `1..100`
+
+Errors:
+
+- `400 INVALID_PARAMS` (`invalid guild name`)
+- `500 INTERNAL_ERROR`
 
 `DELETE /api/guilds/:id`
-- Auth required
-- Response:
+
+- Auth required: yes
+- Success:
   - `204 No Content`
-- Permission:
-  - Guild owner can delete
-  - Super admin can delete (configured by env `SUPER_ADMIN_USER_IDS`, comma-separated user IDs)
-- Error:
-  - `403 FORBIDDEN`
-  - `404 CHANNEL_NOT_FOUND` (`guild not found`)
+
+Permission:
+
+- Guild owner can delete
+- Super admin can delete
+  - configured by env `SUPER_ADMIN_USER_IDS`
+  - comma-separated numeric user IDs
+
+Errors:
+
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND` (`guild not found`)
+- `500 INTERNAL_ERROR`
+
+Note:
+
+- Current implementation reuses `CHANNEL_NOT_FOUND` for a missing guild.
+
+`POST /api/guilds/:id/leave`
+
+- Auth required: yes
+- Meaning:
+  - current user leaves the guild as an ordinary member
+  - owner cannot leave with this endpoint
+- Success:
+  - `204 No Content`
+
+Errors:
+
+- `400 INVALID_PARAMS` (`guild owner cannot leave guild`)
+- `404 CHANNEL_NOT_FOUND` (`guild not found`)
+- `404 CHANNEL_MEMBER_NOT_FOUND` (`guild member not found`)
+- `500 INTERNAL_ERROR`
+
+Notes:
+
+- After leaving a guild, the user loses access to all guild channels under that guild.
+- Current implementation reuses `CHANNEL_MEMBER_NOT_FOUND` for missing guild membership.
 
 `GET /api/guilds/:id/channels`
 
-只查某一个 guild 下的频道，可用 channel_type 过滤。你必须是这个 guild 的成员
-
-- Auth required
+- Auth required: yes
 - Query:
   - `channel_type` (number, optional)
-- Response: `[{ id, guild_id, channel_type, name }]`
+- Success:
+  - `200 OK`
+
+```json
+[
+  {
+    "id": 10,
+    "guild_id": 1,
+    "channel_type": 1,
+    "name": "general"
+  }
+]
+```
+
+Permission:
+
+- Current user must be a member of the guild
+
+Errors:
+
+- `403 FORBIDDEN`
+- `500 INTERNAL_ERROR`
 
 ---
 
@@ -71,73 +307,288 @@ All protected endpoints require header:
 
 `GET /api/channels`
 
-查当前用户可访问的全部频道集合，跨多个 guild（以及私聊/DM 频道，如果有）。不限定某个 guild
+- Auth required: yes
+- Meaning:
+  - returns all channels accessible to the current user
+  - includes guild channels from guild membership
+  - includes independent channels from channel membership
+- Success:
+  - `200 OK`
 
-- Auth required
-- Notes: returns channels accessible by current user (guild member channels + private/DM channels)
-- Response: `[{ id, guild_id, channel_type, name }]`
+```json
+[
+  {
+    "id": 10,
+    "guild_id": 1,
+    "channel_type": 1,
+    "name": "general"
+  },
+  {
+    "id": 20,
+    "guild_id": null,
+    "channel_type": 2,
+    "name": "dm"
+  }
+]
+```
 
 `GET /api/channels/:id`
 
-查单个频道详情
+- Auth required: yes
+- Success:
+  - `200 OK`
 
-- Auth required
-- Response: `{ id, guild_id, channel_type, name }`
+```json
+{
+  "id": 10,
+  "guild_id": 1,
+  "channel_type": 1,
+  "name": "general"
+}
+```
+
+Permission:
+
+- Guild channel: current user must be in `guild_members`
+- Independent channel: current user must be in `channel_members`
+
+Errors:
+
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 `POST /api/channels/:id/members`
 
-查询频道中所有成员
-
-- Auth required
+- Auth required: yes
+- Meaning:
+  - join an independent channel
+  - current implementation only allows self-join
 - Body:
-  - `user_id` (number, currently only self-join is allowed)
-- Response: `204 No Content`
+
+```json
+{ "user_id": 123 }
+```
+
+- Success:
+  - `204 No Content`
+
+Permission and behavior:
+
+- `requester_user_id` must equal `user_id`
+- Only independent channels support this endpoint
+- Guild channels reject this operation because membership is managed by the guild
+
+Errors:
+
+- `400 INVALID_PARAMS` (`guild channel membership is managed by guild membership`)
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 `POST /api/channels/:id/members/leave`
-- Auth required
+
+- Auth required: yes
+- Meaning:
+  - leave an independent channel
+  - current implementation only allows self-leave
 - Body:
-  - `user_id` (number, currently only self-leave is allowed)
-- Response: `204 No Content`
+
+```json
+{ "user_id": 123 }
+```
+
+- Success:
+  - `204 No Content`
+
+Permission and behavior:
+
+- `requester_user_id` must equal `user_id`
+- Only independent channels support this endpoint
+- Guild channels reject this operation because membership is managed by the guild
+
+Errors:
+
+- `400 INVALID_PARAMS` (`guild channel membership is managed by guild membership`)
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `404 CHANNEL_MEMBER_NOT_FOUND`
+- `500 INTERNAL_ERROR`
+
+---
+
+**Read State**
 
 `POST /api/channels/:id/read`
-- Auth required
+
+- Auth required: yes
 - Body:
-  - `last_read_message_id` (number)
-- Response: `204 No Content`
+
+```json
+{ "last_read_message_id": 123456 }
+```
+
+- Success:
+  - `204 No Content`
+
+Permission:
+
+- Guild channel: current user must be in `guild_members`
+- Independent channel: current user must be in `channel_members`
+
+Semantics:
+
+- Stored in `read_cursors`
+- Monotonic update: read cursor never moves backward
+
+Errors:
+
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 ---
 
 **Messages**
 
 `GET /api/channels/:id/messages`
-- Auth required
+
+- Auth required: yes
 - Query:
   - `before_seq` (number, optional)
-  - `limit` (number, optional, default 50, max 100)
-- Response: `[{ id, channel_id, author_id, content, seq_in_channel }]`
-- Notes: returned in ascending order by `seq_in_channel`
+  - `limit` (number, optional, default `50`, max `100`)
+- Success:
+  - `200 OK`
+
+```json
+[
+  {
+    "id": 1001,
+    "channel_id": 10,
+    "author_id": 123,
+    "content": "hello",
+    "seq_in_channel": 1
+  }
+]
+```
+
+Semantics:
+
+- SQL fetch order is descending by `seq_in_channel`
+- API response reverses before returning
+- Final response order is ascending by `seq_in_channel`
+- `before_seq` is exclusive
+
+Permission:
+
+- Guild channel: current user must be in `guild_members`
+- Independent channel: current user must be in `channel_members`
+
+Errors:
+
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 `POST /api/channels/:id/messages`
-- Auth required
+
+- Auth required: yes
 - Body:
-  - `content` (string)
-  - `client_msg_id` (string, optional)
+
+```json
+{
+  "content": "hello",
+  "client_msg_id": "req-1",
+  "reply_to_message_id": 1000
+}
+```
+
+- Fields:
+  - `content` (string, required)
+  - `client_msg_id` (string, required in current HTTP implementation)
   - `reply_to_message_id` (number, optional)
-- Response: `{ id, channel_id, author_id, content, seq_in_channel }`
+
+- Success:
+  - `200 OK`
+
+```json
+{
+  "id": 1001,
+  "channel_id": 10,
+  "author_id": 123,
+  "content": "hello",
+  "seq_in_channel": 2
+}
+```
+
+Validation and semantics:
+
+- `content`
+  - trimmed before service validation
+  - must not be empty after trimming
+- `client_msg_id`
+  - required
+  - empty string rejected
+  - max length `64`
+  - used for idempotency
+- `reply_to_message_id`
+  - if provided, target message must exist
+  - target message must be in the same channel
+- `seq_in_channel`
+  - allocated per channel
+- Repeating the same `(user_id, client_msg_id)` returns the existing message
+
+Permission:
+
+- Guild channel: current user must be in `guild_members`
+- Independent channel: current user must be in `channel_members`
+
+Errors:
+
+- `400 INVALID_CLIENT_MSG_ID`
+- `400 INVALID_CONTENT`
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `404 REPLY_TO_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 ---
 
-**Errors**
+**Current Error Codes Used by HTTP**
 
-Uniform JSON shape (on error responses):
-- `code` (string)
-- `message` (string)
+These are the codes currently used by the implemented HTTP handlers:
 
-Common codes:
-- `INVALID_PARAMS`
+- `INVALID_CLIENT_MSG_ID`
+- `INVALID_CONTENT`
+- `INVALID_CREDENTIALS`
+- `USER_EXISTS`
 - `UNAUTHORIZED`
+- `USER_NOT_FOUND`
 - `FORBIDDEN`
 - `CHANNEL_NOT_FOUND`
+- `CHANNEL_MEMBER_NOT_FOUND`
+- `REPLY_TO_NOT_FOUND`
+- `INVALID_PARAMS`
 - `UNDEFINED_TABLE`
 - `UNDEFINED_COLUMN`
 - `INTERNAL_ERROR`
+
+See also: [ERROR_CODES.md](/D:/rust/chat_server_rs/docs/ERROR_CODES.md)
+
+---
+
+**Implementation Notes**
+
+- Guild membership and independent channel membership are intentionally different:
+  - guild channels do not have per-channel leave semantics
+  - independent channels do
+- `GET /api/me` and `GET /api/users/me` are aliases
+- Current user profile returns:
+  - `account_status` for account-level state
+  - `presence_status` for online-state placeholder
+- Presence is reserved for Redis-backed storage in the future.
+  The current backend is a no-op placeholder and always resolves to `0` (`unknown`).
+- Current HTTP implementation uses `last_read_message_id`
+  rather than `last_read_seq`
+- Some missing-guild and missing-guild-member cases currently reuse channel-oriented error codes
+  to stay within the existing shared error-code set

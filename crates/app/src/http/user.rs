@@ -20,7 +20,8 @@ pub struct MeResponse {
     pub username: String,
     pub display_name: String,
     pub avatar_url: Option<String>,
-    pub status: i16,
+    pub account_status: i16,
+    pub presence_status: i16,
 }
 
 #[derive(Deserialize)]
@@ -40,7 +41,8 @@ pub async fn get_me(State(state): State<SharedState>, auth: AuthUser) -> Respons
             username: user.username,
             display_name: user.display_name,
             avatar_url: user.avatar_url,
-            status: user.status,
+            account_status: user.account_status,
+            presence_status: user.presence_status,
         })
         .into_response(),
         Err(err) => map_user_error(err),
@@ -66,7 +68,8 @@ pub async fn patch_me(
             username: user.username,
             display_name: user.display_name,
             avatar_url: user.avatar_url,
-            status: user.status,
+            account_status: user.account_status,
+            presence_status: user.presence_status,
         })
         .into_response(),
         Err(err) => map_user_error(err),

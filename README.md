@@ -35,6 +35,7 @@ tests/        integration tests
 - `POST /api/login`
 - `GET /api/guilds`
 - `GET /api/guilds/:id/channels?channel_type=`
+- `POST /api/guilds/:id/leave`
 - `GET /api/channels`
 - `GET /api/channels/:id`
 - `POST /api/channels/:id/members`
@@ -84,3 +85,5 @@ create schemas.
 **Notes**
 - `client_msg_id` is required for message send idempotency.
 - Read cursor uses `last_read_message_id`.
+- Presence is reserved for Redis-backed storage, but Redis is not connected in the current MVP.
+- Current `presence_status` is a placeholder and resolves to `unknown`.

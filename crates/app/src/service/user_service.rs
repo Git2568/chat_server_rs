@@ -4,11 +4,14 @@
 //! Summary: User profile service for self profile read/update.
 //! Comment: Validate user input here; keep repo focused on parameterized SQL.
 
+use crate::domain::user::AccountStatus;
 use crate::repo::user_repo::{UserProfileRecord, UserRepo};
+use crate::service::presence_service::PresenceService;
 
 #[derive(Clone)]
 pub struct UserService {
     user_repo: UserRepo,
+    presence_service: PresenceService,
 }
 
 #[derive(Clone)]
@@ -17,7 +20,8 @@ pub struct UserProfileView {
     pub username: String,
     pub display_name: String,
     pub avatar_url: Option<String>,
-    pub status: i16,
+    pub account_status: i16,
+    pub presence_status: i16,
 }
 
 #[derive(Debug)]
@@ -36,8 +40,11 @@ impl From<sqlx::Error> for UserError {
 }
 
 impl UserService {
-    pub fn new(user_repo: UserRepo) -> Self {
-        Self { user_repo }
+    pub fn new(user_repo: UserRepo, presence_service: PresenceService) -> Self {
+        Self {
+            user_repo,
+            presence_service,
+        }
     }
 
     pub async fn get_self_profile(&self, user_id: u64) -> Result<UserProfileView, UserError> {
@@ -47,7 +54,7 @@ impl UserService {
             .await?
             .ok_or(UserError::UserNotFound)?;
 
-        Ok(map_profile(user))
+        Ok(self.map_profile(user))
     }
 
     pub async fn update_self_profile(
@@ -79,17 +86,21 @@ impl UserService {
             .await?
             .ok_or(UserError::UserNotFound)?;
 
-        Ok(map_profile(user))
+        Ok(self.map_profile(user))
     }
-}
 
-fn map_profile(user: UserProfileRecord) -> UserProfileView {
-    UserProfileView {
-        id: user.id as u64,
-        username: user.username,
-        display_name: user.display_name,
-        avatar_url: user.avatar_url,
-        status: user.status,
+    fn map_profile(&self, user: UserProfileRecord) -> UserProfileView {
+        UserProfileView {
+            id: user.id as u64,
+            username: user.username,
+            display_name: user.display_name,
+            avatar_url: user.avatar_url,
+            account_status: AccountStatus::from_db_code(user.status).as_code(),
+            presence_status: self
+                .presence_service
+                .get_presence_status(user.id as u64)
+                .as_code(),
+        }
     }
 }
 

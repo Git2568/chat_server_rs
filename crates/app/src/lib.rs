@@ -10,6 +10,7 @@ use axum::Router;
 
 pub mod app_state;
 pub mod db;
+pub mod domain;
 pub mod http;
 pub mod infra;
 pub mod repo;

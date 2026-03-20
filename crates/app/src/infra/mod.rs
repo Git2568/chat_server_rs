@@ -5,4 +5,5 @@
 //! Comment: Keep focused utilities here.
 
 pub mod jwt;
+pub mod presence_store;
 pub mod snowflake;

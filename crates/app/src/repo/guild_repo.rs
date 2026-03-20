@@ -101,4 +101,23 @@ impl GuildRepo {
 
         Ok(result.rows_affected())
     }
+
+    pub async fn delete_guild_member(
+        &self,
+        guild_id: i64,
+        user_id: i64,
+    ) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query!(
+            r#"
+            DELETE FROM guild_members
+            WHERE guild_id = $1 AND user_id = $2
+            "#,
+            guild_id,
+            user_id
+        )
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
 }

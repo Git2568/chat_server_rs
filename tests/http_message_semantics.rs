@@ -98,6 +98,63 @@ async fn http_fetch_history_before_seq_and_limit_semantics() {
 }
 
 #[tokio::test]
+async fn http_fetch_history_uses_default_limit_and_caps_max_limit() {
+    let _lock = support::test_lock();
+    let pool = setup_env_and_db().await;
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    let (token, user_id) = register_user(&app, "alice_limit").await;
+    seed_guild_and_channel(&pool, user_id).await;
+
+    for seq in 1..=120_i64 {
+        seed_message(
+            &pool,
+            1,
+            user_id,
+            5000 + seq,
+            seq,
+            &format!("m{seq}"),
+        )
+        .await;
+    }
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/api/channels/1/messages")
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("default limit response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let default_messages = read_json(response).await;
+    let default_arr = default_messages.as_array().expect("messages array");
+    assert_eq!(default_arr.len(), 50);
+    assert_eq!(default_arr.first().expect("first")["seq_in_channel"], 71);
+    assert_eq!(default_arr.last().expect("last")["seq_in_channel"], 120);
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/api/channels/1/messages?limit=999")
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("capped limit response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let capped_messages = read_json(response).await;
+    let capped_arr = capped_messages.as_array().expect("messages array");
+    assert_eq!(capped_arr.len(), 100);
+    assert_eq!(capped_arr.first().expect("first")["seq_in_channel"], 21);
+    assert_eq!(capped_arr.last().expect("last")["seq_in_channel"], 120);
+}
+
+#[tokio::test]
 async fn http_message_related_endpoints_forbid_non_member() {
     let _lock = support::test_lock();
     let pool = setup_env_and_db().await;
@@ -302,6 +359,63 @@ async fn http_private_channel_forbids_non_member_for_message_endpoints() {
         .expect("private mark_read forbidden response");
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(read_json(response).await["code"], "FORBIDDEN");
+}
+
+#[tokio::test]
+async fn http_private_channel_reply_to_same_channel_succeeds_and_cross_channel_fails() {
+    let _lock = support::test_lock();
+    let pool = setup_env_and_db().await;
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    let (token, user_id) = register_user(&app, "dm_reply").await;
+    seed_private_channel_with_member(&pool, 10, user_id).await;
+    seed_private_channel_with_member(&pool, 11, user_id).await;
+    seed_message(&pool, 10, user_id, 8001, 1, "parent").await;
+    seed_message(&pool, 11, user_id, 9001, 1, "other-parent").await;
+
+    let ok_body = serde_json::json!({
+        "content": "reply ok",
+        "client_msg_id": "dm-reply-ok",
+        "reply_to_message_id": 8001
+    })
+    .to_string();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/channels/10/messages")
+                .header("authorization", format!("Bearer {}", token))
+                .header("content-type", "application/json")
+                .body(Body::from(ok_body))
+                .unwrap(),
+        )
+        .await
+        .expect("private reply success response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let ok_payload = read_json(response).await;
+    assert_eq!(ok_payload["channel_id"], 10);
+    assert_eq!(ok_payload["content"], "reply ok");
+    assert_eq!(ok_payload["seq_in_channel"], 2);
+
+    let bad_body = serde_json::json!({
+        "content": "reply bad",
+        "client_msg_id": "dm-reply-bad",
+        "reply_to_message_id": 9001
+    })
+    .to_string();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/channels/10/messages")
+                .header("authorization", format!("Bearer {}", token))
+                .header("content-type", "application/json")
+                .body(Body::from(bad_body))
+                .unwrap(),
+        )
+        .await
+        .expect("private reply failure response");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(read_json(response).await["code"], "REPLY_TO_NOT_FOUND");
 }
 
 async fn register_user(app: &axum::Router, username: &str) -> (String, i64) {

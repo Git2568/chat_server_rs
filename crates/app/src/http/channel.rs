@@ -67,6 +67,21 @@ pub async fn delete_guild(
     }
 }
 
+pub async fn leave_guild(
+    State(state): State<SharedState>,
+    Path(guild_id): Path<u64>,
+    auth: AuthUser,
+) -> Response {
+    match state
+        .guild_service
+        .leave_guild(auth.user_id as u64, guild_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_guild_error(err),
+    }
+}
+
 pub async fn list_guilds(
     State(state): State<SharedState>,
     auth: AuthUser,
@@ -279,6 +294,11 @@ fn map_channel_error(err: ChannelError) -> Response {
             ErrorCode::ChannelMemberNotFound,
             "channel member not found",
         ),
+        ChannelError::MembershipManagedByGuild => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "guild channel membership is managed by guild membership",
+        ),
         ChannelError::InvalidChannelType => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             ErrorCode::InternalError,
@@ -299,6 +319,16 @@ fn map_guild_error(err: GuildError) -> Response {
             StatusCode::NOT_FOUND,
             ErrorCode::ChannelNotFound,
             "guild not found",
+        ),
+        GuildError::GuildMemberNotFound => json_error(
+            StatusCode::NOT_FOUND,
+            ErrorCode::ChannelMemberNotFound,
+            "guild member not found",
+        ),
+        GuildError::OwnerCannotLeave => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "guild owner cannot leave guild",
         ),
         GuildError::Forbidden => json_error(
             StatusCode::FORBIDDEN,

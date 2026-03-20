@@ -8,5 +8,6 @@ pub mod auth_service;
 pub mod channel_service;
 pub mod guild_service;
 pub mod message_service;
+pub mod presence_service;
 pub mod read_service;
 pub mod user_service;

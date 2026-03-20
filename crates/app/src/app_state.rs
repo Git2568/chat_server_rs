@@ -9,6 +9,7 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 use crate::db::postgres;
+use crate::infra::presence_store::NoopPresenceStore;
 use crate::infra::snowflake::SnowflakeGenerator;
 use crate::repo::channel_repo::ChannelRepo;
 use crate::repo::channel_sequence_repo::ChannelSequenceRepo;
@@ -21,6 +22,7 @@ use crate::service::auth_service::AuthService;
 use crate::service::channel_service::ChannelService;
 use crate::service::guild_service::GuildService;
 use crate::service::message_service::MessageService;
+use crate::service::presence_service::PresenceService;
 use crate::service::read_service::ReadService;
 use crate::service::user_service::UserService;
 
@@ -32,6 +34,7 @@ pub struct AppState {
     pub guild_service: GuildService,
     pub channel_service: ChannelService,
     pub message_service: MessageService,
+    pub presence_service: PresenceService,
     pub read_service: ReadService,
     pub user_service: UserService,
 }
@@ -47,6 +50,8 @@ impl AppState {
         let channel_seq_repo = ChannelSequenceRepo::new(db.clone());
         let message_repo = MessageRepo::new(db.clone());
         let read_state_repo = ReadStateRepo::new(db.clone());
+        let presence_store = Arc::new(NoopPresenceStore);
+        let presence_service = PresenceService::new(presence_store);
         Self {
             db,
             id_gen: id_gen.clone(),
@@ -60,8 +65,9 @@ impl AppState {
                 channel_seq_repo,
                 id_gen.clone(),
             ),
+            presence_service: presence_service.clone(),
             read_service: ReadService::new(read_state_repo, channel_repo, member_repo.clone()),
-            user_service: UserService::new(user_repo),
+            user_service: UserService::new(user_repo, presence_service),
         }
     }
 }

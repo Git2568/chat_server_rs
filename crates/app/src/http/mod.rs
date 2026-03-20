@@ -32,6 +32,7 @@ pub fn router(state: SharedState) -> Router {
             get(channel::list_guilds).post(channel::create_guild),
         )
         .route("/api/guilds/:id", delete(channel::delete_guild))
+        .route("/api/guilds/:id/leave", post(channel::leave_guild))
         .route(
             "/api/guilds/:id/channels",
             get(channel::list_guild_channels),

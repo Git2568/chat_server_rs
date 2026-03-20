@@ -25,6 +25,8 @@ pub struct GuildSummary {
 pub enum GuildError {
     InvalidName,
     GuildNotFound,
+    GuildMemberNotFound,
+    OwnerCannotLeave,
     Forbidden,
     Db(sqlx::Error),
 }
@@ -95,6 +97,33 @@ impl GuildService {
         let rows = self.guild_repo.delete_guild(guild_id as i64).await?;
         if rows == 0 {
             return Err(GuildError::GuildNotFound);
+        }
+
+        Ok(())
+    }
+
+    pub async fn leave_guild(
+        &self,
+        requester_user_id: u64,
+        guild_id: u64,
+    ) -> Result<(), GuildError> {
+        let owner_user_id = self
+            .guild_repo
+            .find_owner_user_id(guild_id as i64)
+            .await?
+            .ok_or(GuildError::GuildNotFound)? as u64;
+
+        if requester_user_id == owner_user_id {
+            return Err(GuildError::OwnerCannotLeave);
+        }
+
+        let removed = self
+            .guild_repo
+            .delete_guild_member(guild_id as i64, requester_user_id as i64)
+            .await?;
+
+        if removed == 0 {
+            return Err(GuildError::GuildMemberNotFound);
         }
 
         Ok(())

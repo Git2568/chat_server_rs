@@ -25,6 +25,7 @@ pub enum ChannelError {
     ChannelNotFound,
     Forbidden,
     NotMember,
+    MembershipManagedByGuild,
     InvalidChannelType,
     Db(sqlx::Error),
 }
@@ -149,14 +150,8 @@ impl ChannelService {
             .await?
             .ok_or(ChannelError::ChannelNotFound)?;
 
-        if let Some(guild_id) = channel.guild_id {
-            let is_member = self
-                .member_repo
-                .is_guild_member(requester_id as i64, guild_id)
-                .await?;
-            if !is_member {
-                return Err(ChannelError::Forbidden);
-            }
+        if channel.guild_id.is_some() {
+            return Err(ChannelError::MembershipManagedByGuild);
         }
 
         self.member_repo
@@ -182,14 +177,8 @@ impl ChannelService {
             .await?
             .ok_or(ChannelError::ChannelNotFound)?;
 
-        if let Some(guild_id) = channel.guild_id {
-            let is_member = self
-                .member_repo
-                .is_guild_member(requester_id as i64, guild_id)
-                .await?;
-            if !is_member {
-                return Err(ChannelError::Forbidden);
-            }
+        if channel.guild_id.is_some() {
+            return Err(ChannelError::MembershipManagedByGuild);
         }
 
         let removed = self

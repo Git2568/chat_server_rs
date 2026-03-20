@@ -25,6 +25,7 @@ All error codes are serialized in `SCREAMING_SNAKE_CASE`.
 | `INVALID_CONTENT` | message content is empty/invalid | 400 |
 | `INVALID_CREDENTIALS` | login/register credentials invalid | 400/401 |
 | `USER_EXISTS` | username already registered | 409 |
+| `USER_NOT_FOUND` | user does not exist | 404 |
 | `UNAUTHORIZED` | missing/invalid auth token | 401 |
 | `CHANNEL_NOT_FOUND` | channel does not exist | 404 |
 | `CHANNEL_MEMBER_NOT_FOUND` | user not a channel member | 404 |
@@ -38,3 +39,5 @@ All error codes are serialized in `SCREAMING_SNAKE_CASE`.
 
 - HTTP and WS must use the same error codes.
 - Do not introduce new codes without updating this list.
+- `presence_status` is currently a placeholder field.
+  Real online-state storage is reserved for Redis and is not connected in the current MVP.
