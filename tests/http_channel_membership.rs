@@ -22,7 +22,9 @@ async fn http_join_leave_permissions() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice").await;
+    support::activate_user(&pool, user_id).await;
     let (_, other_user_id) = register_user(&app, "bob").await;
+    support::activate_user(&pool, other_user_id).await;
     seed_private_channel(&pool, user_id).await;
 
     // Forbidden: requester != target
@@ -98,6 +100,7 @@ async fn http_guild_channel_join_leave_rejected() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "guild_member").await;
+    support::activate_user(&pool, user_id).await;
     seed_guild_channel(&pool, user_id).await;
 
     let body = serde_json::json!({ "user_id": user_id }).to_string();

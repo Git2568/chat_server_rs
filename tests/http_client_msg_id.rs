@@ -23,6 +23,7 @@ async fn http_client_msg_id_missing_or_empty() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_missing").await;
+    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     let body = serde_json::json!({
@@ -74,6 +75,7 @@ async fn http_client_msg_id_too_long() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_long").await;
+    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     let body = serde_json::json!({
@@ -106,6 +108,7 @@ async fn http_client_msg_id_idempotent() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_idem").await;
+    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     let body = serde_json::json!({

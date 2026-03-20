@@ -57,6 +57,11 @@ pub async fn login(
         .await
     {
         Ok((token, user_id)) => Json(LoginResponse { token, user_id }).into_response(),
+        Err(AuthError::AccountNotActive) => json_error(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            "account is not active",
+        ),
         Err(AuthError::InvalidCredentials) => json_error(
             StatusCode::UNAUTHORIZED,
             ErrorCode::InvalidCredentials,
@@ -106,13 +111,13 @@ pub struct AuthUser {
 
 // 实现 FromRequestParts trait,用于从 HTTP 请求中提取认证用户信息
 #[axum::async_trait]
-impl<S> FromRequestParts<S> for AuthUser
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<SharedState> for AuthUser {
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &SharedState,
+    ) -> Result<Self, Self::Rejection> {
         let auth_header = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -140,6 +145,24 @@ where
                 "invalid token",
             )
         })?;
+
+        state
+            .auth_service
+            .ensure_user_can_access(claims.sub)
+            .await
+            .map_err(|err| match err {
+                AuthError::AccountNotActive => {
+                    json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "account is not active")
+                }
+                AuthError::InvalidCredentials => {
+                    json_error(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "invalid token")
+                }
+                _ => json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::InternalError,
+                    "internal server error",
+                ),
+            })?;
 
         Ok(AuthUser {
             user_id: claims.sub,

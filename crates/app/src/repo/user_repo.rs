@@ -17,6 +17,7 @@ pub struct UserRecord {
     pub id: i64,
     pub username: String,
     pub password_hash: String,
+    pub status: i16,
 }
 
 #[derive(Clone, FromRow)]
@@ -40,7 +41,7 @@ impl UserRepo {
         let record = sqlx::query_as!(
             UserRecord,
             r#"
-            SELECT id, username, password_hash
+            SELECT id, username, password_hash, status
             FROM users
             WHERE username = $1
             "#,
@@ -62,8 +63,8 @@ impl UserRepo {
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
             r#"
-            INSERT INTO users (id, username, display_name, password_hash)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO users (id, username, display_name, password_hash, status)
+            VALUES ($1, $2, $3, $4, 3)
             "#,
             id,
             username,

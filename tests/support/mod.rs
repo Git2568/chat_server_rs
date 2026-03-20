@@ -95,6 +95,20 @@ pub async fn setup_env_and_db() -> PgPool {
     pool
 }
 
+pub async fn activate_user(pool: &PgPool, user_id: i64) {
+    sqlx::query!(
+        r#"
+        UPDATE users
+        SET status = 1
+        WHERE id = $1
+        "#,
+        user_id
+    )
+    .execute(pool)
+    .await
+    .expect("activate user");
+}
+
 // 构建一个 reqwest 客户端，配置为不使用代理，适合在测试环境中直接连接到本地服务器。
 #[allow(dead_code)]
 pub fn build_reqwest_client() -> reqwest::Client {

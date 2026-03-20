@@ -4,7 +4,6 @@
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use serde_json::Value;
-use sqlx::PgPool;
 use tower::ServiceExt;
 
 mod support;
@@ -17,6 +16,7 @@ async fn http_me_returns_account_and_presence_status_fields() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "me_status_fields").await;
+    support::activate_user(&_pool, user_id).await;
 
     let response = app
         .clone()
@@ -45,7 +45,8 @@ async fn http_patch_me_returns_account_and_presence_status_fields() {
     let state = app::default_state();
     let app = app::build_app(state);
 
-    let (token, _) = register_user(&app, "patch_me_status_fields").await;
+    let (token, user_id) = register_user(&app, "patch_me_status_fields").await;
+    support::activate_user(&_pool, user_id).await;
 
     let body = serde_json::json!({
         "display_name": "Updated Name",
@@ -73,31 +74,12 @@ async fn http_patch_me_returns_account_and_presence_status_fields() {
     assert!(payload.get("status").is_none());
 }
 
-#[tokio::test]
-async fn http_me_maps_unknown_db_account_status_to_disabled_code() {
-    let _lock = support::test_lock();
-    let pool = support::setup_env_and_db().await;
-    let state = app::default_state();
-    let app = app::build_app(state);
-
-    let (token, user_id) = register_user(&app, "me_status_fallback").await;
-    force_user_status(&pool, user_id, 99).await;
-
-    let response = app
-        .clone()
-        .oneshot(
-            Request::get("/api/me")
-                .header("authorization", format!("Bearer {}", token))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("get me response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let payload = read_json(response).await;
-
-    assert_eq!(payload["account_status"], 2);
-    assert_eq!(payload["presence_status"], 0);
+#[test]
+fn unknown_db_account_status_falls_back_to_disabled_code() {
+    assert_eq!(
+        app::domain::user::AccountStatus::from_db_code(99).as_code(),
+        2
+    );
 }
 
 async fn register_user(app: &axum::Router, username: &str) -> (String, i64) {
@@ -129,19 +111,4 @@ async fn read_json(response: axum::response::Response) -> Value {
         .await
         .expect("read body");
     serde_json::from_slice(&bytes).expect("json parse")
-}
-
-async fn force_user_status(pool: &PgPool, user_id: i64, status: i16) {
-    sqlx::query!(
-        r#"
-        UPDATE users
-        SET status = $2
-        WHERE id = $1
-        "#,
-        user_id,
-        status
-    )
-    .execute(pool)
-    .await
-    .expect("update user status");
 }

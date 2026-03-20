@@ -63,6 +63,8 @@ async fn register_and_login() {
     let register_body: serde_json::Value =
         serde_json::from_str(&register_text).expect("register json");
     assert!(register_body["token"].as_str().unwrap_or("").len() > 10);
+    let user_id = register_body["user_id"].as_i64().unwrap_or(0);
+    force_user_status(&_pool, user_id, 1).await;
 
     let login = client
         .post(format!("{}/api/login", base))
@@ -109,4 +111,146 @@ async fn register_and_login() {
     assert_eq!(bad_login.status().as_u16(), 401);
 
     server.abort();
+}
+
+#[tokio::test]
+async fn unverified_account_is_blocked_by_default() {
+    let _lock = support::test_lock();
+    let _pool = setup_env_and_db().await;
+
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind listener");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service())
+            .await
+            .expect("serve");
+    });
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let client = support::build_reqwest_client();
+    let base = format!("http://{}", addr);
+
+    let register = client
+        .post(format!("{}/api/register", base))
+        .json(&json!({
+            "username": "unverified_user",
+            "password": "pw123456",
+            "display_name": "Unverified User"
+        }))
+        .send()
+        .await
+        .expect("register request");
+    assert_eq!(register.status().as_u16(), 200);
+    let register_body: serde_json::Value = register.json().await.expect("register json");
+    let token = register_body["token"].as_str().unwrap_or("").to_string();
+
+    let login = client
+        .post(format!("{}/api/login", base))
+        .json(&json!({
+            "username": "unverified_user",
+            "password": "pw123456"
+        }))
+        .send()
+        .await
+        .expect("login request");
+    assert_eq!(login.status().as_u16(), 403);
+
+    let me = client
+        .get(format!("{}/api/me", base))
+        .bearer_auth(token)
+        .send()
+        .await
+        .expect("me request");
+    assert_eq!(me.status().as_u16(), 403);
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn disabled_account_cannot_login_or_use_existing_token() {
+    let _lock = support::test_lock();
+    let pool = setup_env_and_db().await;
+
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind listener");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service())
+            .await
+            .expect("serve");
+    });
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let client = support::build_reqwest_client();
+    let base = format!("http://{}", addr);
+
+    let register = client
+        .post(format!("{}/api/register", base))
+        .json(&json!({
+            "username": "disabled_user",
+            "password": "pw123456",
+            "display_name": "Disabled User"
+        }))
+        .send()
+        .await
+        .expect("register request");
+    assert_eq!(register.status().as_u16(), 200);
+    let register_body: serde_json::Value = register.json().await.expect("register json");
+    let token = register_body["token"].as_str().unwrap_or("").to_string();
+    let user_id = register_body["user_id"].as_i64().unwrap_or(0);
+
+    force_user_status(&pool, user_id, 2).await;
+
+    let login = client
+        .post(format!("{}/api/login", base))
+        .json(&json!({
+            "username": "disabled_user",
+            "password": "pw123456"
+        }))
+        .send()
+        .await
+        .expect("login request");
+    assert_eq!(login.status().as_u16(), 403);
+    let login_body: serde_json::Value = login.json().await.expect("login body");
+    assert_eq!(login_body["code"], "FORBIDDEN");
+
+    let me = client
+        .get(format!("{}/api/me", base))
+        .bearer_auth(token)
+        .send()
+        .await
+        .expect("me request");
+    assert_eq!(me.status().as_u16(), 403);
+    let me_body: serde_json::Value = me.json().await.expect("me body");
+    assert_eq!(me_body["code"], "FORBIDDEN");
+
+    server.abort();
+}
+
+async fn force_user_status(pool: &PgPool, user_id: i64, status: i16) {
+    sqlx::query!(
+        r#"
+        UPDATE users
+        SET status = $2
+        WHERE id = $1
+        "#,
+        user_id,
+        status
+    )
+    .execute(pool)
+    .await
+    .expect("update user status");
 }

@@ -76,6 +76,9 @@ Notes:
 
 - Current implementation does not expose detailed per-field validation errors for register.
 - On success, registration also returns a JWT.
+- New accounts are created with `account_status = 3` (`unverified`) by default.
+- Because only `account_status = 1` (`active`) may access protected endpoints,
+  a newly registered account is blocked until activated by later account-verification logic.
 
 `POST /api/login`
 
@@ -94,6 +97,7 @@ Notes:
 ```
 
 - Errors:
+  - `403 FORBIDDEN` (`account is not active`)
   - `401 INVALID_CREDENTIALS`
   - `500 INTERNAL_ERROR`
 
@@ -105,6 +109,8 @@ Auth failures on protected endpoints:
   - `401 UNAUTHORIZED`
 - Invalid / expired token:
   - `401 UNAUTHORIZED`
+- Account exists but is not active:
+  - `403 FORBIDDEN`
 
 ---
 
@@ -156,6 +162,7 @@ Status field semantics:
     - `3 = unverified`
     - `4 = deleted`
   - unknown DB values currently fall back to `2` (`disabled`)
+  - only `1` (`active`) is allowed to login and access protected endpoints
 - `presence_status`
   - returned as numeric enum
   - mapping:

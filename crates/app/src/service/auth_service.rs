@@ -13,6 +13,7 @@ use rand_core::OsRng;
 
 use std::sync::Arc;
 
+use crate::domain::user::AccountStatus;
 use crate::infra::jwt::{encode_token, Claims};
 use crate::infra::snowflake::SnowflakeGenerator;
 use crate::repo::user_repo::UserRepo;
@@ -37,6 +38,8 @@ impl AuthService {
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
 
+        self.ensure_account_active(user.status)?;
+
         let parsed_hash =
             PasswordHash::new(&user.password_hash).map_err(|_| AuthError::InvalidCredentials)?;
         Argon2::default()
@@ -52,6 +55,15 @@ impl AuthService {
 
         let token = encode_token(&claims).map_err(AuthError::Jwt)?;
         Ok((token, user.id))
+    }
+
+    pub async fn ensure_user_can_access(&self, user_id: i64) -> Result<(), AuthError> {
+        let user = self
+            .user_repo
+            .find_profile_by_id(user_id)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.ensure_account_active(user.status)
     }
 
     pub async fn register(
@@ -90,12 +102,22 @@ impl AuthService {
             .map_err(|_| AuthError::InvalidCredentials)?;
         Ok(hash.to_string())
     }
+
+    fn ensure_account_active(&self, db_status: i16) -> Result<(), AuthError> {
+        match AccountStatus::from_db_code(db_status) {
+            AccountStatus::Active => Ok(()),
+            AccountStatus::Disabled
+            | AccountStatus::Unverified
+            | AccountStatus::Deleted => Err(AuthError::AccountNotActive),
+        }
+    }
 }
 
 // 定义认证错误类型
 #[derive(Debug)]
 pub enum AuthError {
     InvalidCredentials,
+    AccountNotActive,
     UserExists,
     // JWT_Err(EncodeError etc.)
     Jwt(jsonwebtoken::errors::Error),
