@@ -270,7 +270,7 @@ greatest(old_seq, new_seq)
 
 ```sql
 update read_cursors
-set last_read_seq = greatest(last_read_seq, $1)
+set last_read_seq_in_channel = greatest(last_read_seq_in_channel, $1)
 ```
 
 这样可以防止：

@@ -136,7 +136,7 @@ async fn http_member_after_leaving_guild_cannot_access_guild_channel_messages() 
     assert_eq!(read_json(response).await["code"], "FORBIDDEN");
 
     let read_body = serde_json::json!({
-        "last_read_message_id": 1
+        "last_read_seq_in_channel": 1
     })
     .to_string();
     let response = app

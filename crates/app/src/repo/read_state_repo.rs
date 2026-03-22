@@ -19,7 +19,7 @@ pub struct ReadStateRepo {
 pub struct ReadCursorRecord {
     pub user_id: i64,
     pub channel_id: i64,
-    pub last_read_message_id: Option<i64>,
+    pub last_read_seq_in_channel: Option<i64>,
 }
 
 // 方法实现,定义了这个仓库的具体操作,比如 upsert 和 fetch 读游标
@@ -35,23 +35,23 @@ impl ReadStateRepo {
         &self,
         user_id: i64,
         channel_id: i64,
-        last_read_message_id: i64,
+        last_read_seq_in_channel: i64,
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
             r#"
-            INSERT INTO read_cursors (user_id, channel_id, last_read_message_id, updated_at)
+            INSERT INTO read_cursors (user_id, channel_id, last_read_seq_in_channel, updated_at)
             VALUES ($1, $2, $3, NOW())
             ON CONFLICT (user_id, channel_id)
             DO UPDATE SET
-                last_read_message_id = GREATEST(
-                    COALESCE(read_cursors.last_read_message_id, 0),
-                    EXCLUDED.last_read_message_id
+                last_read_seq_in_channel = GREATEST(
+                    COALESCE(read_cursors.last_read_seq_in_channel, 0),
+                    EXCLUDED.last_read_seq_in_channel
                 ),
                 updated_at = NOW()
             "#,
             user_id,
             channel_id,
-            last_read_message_id
+            last_read_seq_in_channel
         )
         .execute(&self.pool)
         .await?;
@@ -70,7 +70,7 @@ impl ReadStateRepo {
         let record = sqlx::query_as!(
             ReadCursorRecord,
             r#"
-            SELECT user_id, channel_id, last_read_message_id
+            SELECT user_id, channel_id, last_read_seq_in_channel
             FROM read_cursors
             WHERE user_id = $1 AND channel_id = $2
             "#,

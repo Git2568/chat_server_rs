@@ -167,7 +167,7 @@ crates/
 
 - Rust：优先清晰 struct/enum，避免大量 `serde_json::Value`
 - SQL：明确索引与事务边界，不写隐式依赖顺序的 SQL
-- 命名：`seq_in_channel`、`client_msg_id`、`last_read_seq` 等关键术语保持一致
+- 命名：`seq_in_channel`、`client_msg_id`、`last_read_seq_in_channel` 等关键术语保持一致
 
 ---
 

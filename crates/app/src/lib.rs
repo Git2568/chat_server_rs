@@ -16,6 +16,7 @@ pub mod infra;
 pub mod repo;
 pub mod router;
 pub mod service;
+pub mod ws;
 
 pub use app_state::{AppState, SharedState};
 

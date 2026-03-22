@@ -19,6 +19,9 @@ pub struct MessageRecord {
     pub author_id: i64,
     pub content: String,
     pub seq_in_channel: i64,
+    pub client_msg_id: Option<String>,
+    pub reply_to_message_id: Option<i64>,
+    pub created_at_ms: i64,
 }
 
 // 消息插入参数结构体
@@ -53,7 +56,15 @@ impl MessageRepo {
         let records = sqlx::query_as!(
             MessageRecord,
             r#"
-            SELECT id, channel_id, author_id, content, seq_in_channel
+            SELECT
+                id,
+                channel_id,
+                author_id,
+                content,
+                seq_in_channel,
+                client_msg_id,
+                reply_to_message_id,
+                CAST(EXTRACT(EPOCH FROM created_at) * 1000 AS BIGINT) AS "created_at_ms!"
             FROM messages
             WHERE channel_id = $1
               AND ($2::bigint IS NULL OR seq_in_channel < $2)
@@ -75,7 +86,15 @@ impl MessageRepo {
         let record = sqlx::query_as!(
             MessageRecord,
             r#"
-            SELECT id, channel_id, author_id, content, seq_in_channel
+            SELECT
+                id,
+                channel_id,
+                author_id,
+                content,
+                seq_in_channel,
+                client_msg_id,
+                reply_to_message_id,
+                CAST(EXTRACT(EPOCH FROM created_at) * 1000 AS BIGINT) AS "created_at_ms!"
             FROM messages
             WHERE id = $1
             "#,

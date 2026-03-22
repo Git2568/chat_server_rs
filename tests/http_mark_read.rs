@@ -13,7 +13,7 @@ async fn setup_env_and_db() -> PgPool {
     support::setup_env_and_db().await
 }
 
-// 测试主体：标记已读时，如果 last_read_message_id 比之前的更小，应该保持之前的值不变
+// 测试主体：标记已读时，如果 last_read_seq_in_channel 比之前的更小，应该保持之前的值不变
 #[tokio::test]
 async fn http_mark_read_monotonic() {
     let _lock = support::test_lock();
@@ -25,7 +25,7 @@ async fn http_mark_read_monotonic() {
     support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
-    let body = serde_json::json!({ "last_read_message_id": 100 }).to_string();
+    let body = serde_json::json!({ "last_read_seq_in_channel": 100 }).to_string();
     let response = app
         .clone()
         .oneshot(
@@ -39,7 +39,7 @@ async fn http_mark_read_monotonic() {
         .expect("mark_read response");
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
-    let body = serde_json::json!({ "last_read_message_id": 50 }).to_string();
+    let body = serde_json::json!({ "last_read_seq_in_channel": 50 }).to_string();
     let response = app
         .clone()
         .oneshot(
@@ -55,7 +55,7 @@ async fn http_mark_read_monotonic() {
 
     let record = sqlx::query!(
         r#"
-        SELECT last_read_message_id
+        SELECT last_read_seq_in_channel
         FROM read_cursors
         WHERE user_id = $1 AND channel_id = 1
         "#,
@@ -65,7 +65,7 @@ async fn http_mark_read_monotonic() {
     .await
     .expect("fetch read cursor");
 
-    assert_eq!(record.last_read_message_id.unwrap_or(0), 100);
+    assert_eq!(record.last_read_seq_in_channel.unwrap_or(0), 100);
 }
 
 // 辅助函数：注册用户、预设频道等

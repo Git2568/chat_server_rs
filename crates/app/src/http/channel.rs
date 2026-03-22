@@ -102,7 +102,7 @@ pub async fn list_guilds(
 
 #[derive(Deserialize)]
 pub struct MarkReadRequest {
-    pub last_read_message_id: u64,
+    pub last_read_seq_in_channel: u64,
 }
 
 #[derive(Serialize)]
@@ -139,11 +139,11 @@ pub async fn mark_read(
         .mark_read(
             auth.user_id as u64,
             channel_id,
-            payload.last_read_message_id,
+            payload.last_read_seq_in_channel,
         )
         .await
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => map_read_error(err),
     }
 }

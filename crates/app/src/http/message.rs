@@ -50,15 +50,16 @@ pub async fn list_messages(
         .list_messages(auth.user_id as u64, channel_id, query.before_seq, limit)
         .await
     {
-        Ok(messages) => Json(
-            messages
+        Ok(result) => Json(
+            result
+                .messages
                 .into_iter()
                 .map(|m| MessageView {
                     id: m.id,
                     channel_id: m.channel_id,
-                    author_id: m.author_id,
+                    author_id: m.author_id.0,
                     content: m.content,
-                    seq_in_channel: m.seq_in_channel,
+                    seq_in_channel: m.seq_in_channel as u64,
                 })
                 .collect::<Vec<_>>(),
         )
@@ -114,14 +115,14 @@ pub async fn send_message(
         )
         .await
     {
-        Ok(message) => (
+        Ok(result) => (
             StatusCode::OK,
             Json(MessageView {
-                id: message.id,
-                channel_id: message.channel_id,
-                author_id: message.author_id,
-                content: message.content,
-                seq_in_channel: message.seq_in_channel,
+                id: result.message.id,
+                channel_id: result.message.channel_id,
+                author_id: result.message.author_id.0,
+                content: result.message.content,
+                seq_in_channel: result.message.seq_in_channel as u64,
             }),
         )
             .into_response(),

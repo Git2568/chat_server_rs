@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-axum = "0.7"
+axum = { version = "0.7", features = ["ws"] }
 common = { path = "../common" }
 protocol = { path = "../protocol" }
 tokio = { version = "1", features = ["full"] }

@@ -88,7 +88,7 @@ pub struct HistoryChunkEvent {
 pub struct ReadUpdatedEvent {
     pub channel_id: u64,
     pub user_id: common::UserId,
-    pub last_read_seq: i64,
+    pub last_read_seq_in_channel: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

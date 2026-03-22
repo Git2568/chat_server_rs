@@ -1,7 +1,14 @@
 //! File: crates/app/src/ws/mod.rs
-//! Generated: 2026-03-12 11:19:15 +08:00
-//! Author: Codex (assistant)
-//! Summary: TODO - describe this module's role.
-//! Comment: Skeleton created; implementation pending.
+//! Summary: Minimal WebSocket entry for the MVP heartbeat path.
 
 pub mod error;
+pub mod handler;
+pub mod heartbeat;
+
+use axum::{routing::get, Router};
+
+use crate::app_state::SharedState;
+
+pub fn router(state: SharedState) -> Router {
+    Router::new().route("/ws", get(handler::ws_upgrade)).with_state(state)
+}

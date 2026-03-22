@@ -1,5 +1,4 @@
 //! File: crates/app/src/ws/heartbeat.rs
-//! Generated: 2026-03-12 11:19:15 +08:00
-//! Author: Codex (assistant)
-//! Summary: TODO - describe this module's role.
-//! Comment: Skeleton created; implementation pending.
+//! Summary: Heartbeat config and helpers for the MVP WS path.
+
+pub const HEARTBEAT_INTERVAL_MS: u64 = 45_000;

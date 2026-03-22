@@ -9,5 +9,5 @@ use axum::Router;
 use crate::app_state::SharedState;
 
 pub fn app_router(state: SharedState) -> Router {
-    crate::http::router(state)
+    crate::http::router(state.clone()).merge(crate::ws::router(state))
 }

@@ -101,7 +101,7 @@ fn main() {
         ack_seq: None,
         data: MarkReadReq {
             channel_id: 1001,
-            last_read_seq: 10,
+            last_read_seq_in_channel: 10,
         },
     };
 
@@ -226,7 +226,7 @@ fn main() {
         data: ReadUpdatedEvent {
             channel_id: 1001,
             user_id: user.id,
-            last_read_seq: 10,
+            last_read_seq_in_channel: 10,
         },
     };
 

@@ -3,6 +3,6 @@
   "req_id": "req-4",
   "data": {
     "channel_id": 1001,
-    "last_read_seq": 10
+    "last_read_seq_in_channel": 10
   }
 }

@@ -102,7 +102,7 @@ pub struct FetchHistoryReq {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarkReadReq {
     pub channel_id: u64,
-    pub last_read_seq: i64,
+    pub last_read_seq_in_channel: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -92,7 +92,7 @@
 - 对齐 `MessageService` 的输入 / 输出到当前 `protocol` 结构
 - 明确 `send_message` 返回结构与 fanout 结构
 - 统一 `fetch_history` 的分页语义与 `before_seq` / `limit`
-- 明确 `mark_read` 的协议语义是否继续使用 `last_read_seq`
+- 明确 `mark_read` 的协议语义统一使用 `last_read_seq_in_channel`
 
 ### 2. 打通 WS MVP 主链路
 

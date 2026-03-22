@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS read_cursors (
     user_id                BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     channel_id             BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-    last_read_message_id   BIGINT,
+    last_read_seq_in_channel BIGINT,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (user_id, channel_id)
 );

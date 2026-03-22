@@ -5,6 +5,8 @@
 use crate::repo::channel_repo::ChannelRepo;
 use crate::repo::member_repo::MemberRepo;
 use crate::repo::read_state_repo::ReadStateRepo;
+use common::UserId;
+use protocol::server::ReadUpdatedEvent;
 
 #[derive(Clone)]
 pub struct ReadService {
@@ -18,6 +20,23 @@ pub enum ReadError {
     ChannelNotFound,
     Forbidden,
     Db(sqlx::Error),
+}
+
+#[derive(Clone)]
+pub struct MarkReadResult {
+    pub channel_id: u64,
+    pub user_id: u64,
+    pub last_read_seq_in_channel: i64,
+}
+
+impl MarkReadResult {
+    pub fn into_read_updated_event(self) -> ReadUpdatedEvent {
+        ReadUpdatedEvent {
+            channel_id: self.channel_id,
+            user_id: UserId(self.user_id),
+            last_read_seq_in_channel: self.last_read_seq_in_channel,
+        }
+    }
 }
 
 impl From<sqlx::Error> for ReadError {
@@ -43,8 +62,8 @@ impl ReadService {
         &self,
         user_id: u64,
         channel_id: u64,
-        last_read_message_id: u64,
-    ) -> Result<(), ReadError> {
+        last_read_seq_in_channel: u64,
+    ) -> Result<MarkReadResult, ReadError> {
         let channel = self
             .channel_repo
             .get_channel(channel_id as i64)
@@ -69,10 +88,14 @@ impl ReadService {
             .upsert_read_cursor(
                 user_id as i64,
                 channel_id as i64,
-                last_read_message_id as i64,
+                last_read_seq_in_channel as i64,
             )
             .await?;
 
-        Ok(())
+        Ok(MarkReadResult {
+            channel_id,
+            user_id,
+            last_read_seq_in_channel: last_read_seq_in_channel as i64,
+        })
     }
 }

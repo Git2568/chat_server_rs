@@ -204,7 +204,7 @@ async fn http_message_related_endpoints_forbid_non_member() {
     assert_eq!(read_json(response).await["code"], "FORBIDDEN");
 
     let read_body = serde_json::json!({
-        "last_read_message_id": 10
+        "last_read_seq_in_channel": 10
     })
     .to_string();
     let response = app
@@ -272,7 +272,7 @@ async fn http_private_channel_member_can_send_fetch_and_mark_read() {
     assert_eq!(last["content"], "dm hello");
 
     let read_body = serde_json::json!({
-        "last_read_message_id": sent["id"]
+        "last_read_seq_in_channel": sent["seq_in_channel"]
     })
     .to_string();
     let response = app
@@ -290,7 +290,7 @@ async fn http_private_channel_member_can_send_fetch_and_mark_read() {
 
     let record = sqlx::query!(
         r#"
-        SELECT last_read_message_id
+        SELECT last_read_seq_in_channel
         FROM read_cursors
         WHERE user_id = $1 AND channel_id = 10
         "#,
@@ -299,7 +299,10 @@ async fn http_private_channel_member_can_send_fetch_and_mark_read() {
     .fetch_one(&pool)
     .await
     .expect("fetch read cursor");
-    assert_eq!(record.last_read_message_id, sent["id"].as_i64());
+    assert_eq!(
+        record.last_read_seq_in_channel,
+        sent["seq_in_channel"].as_i64()
+    );
 }
 
 #[tokio::test]
@@ -349,7 +352,7 @@ async fn http_private_channel_forbids_non_member_for_message_endpoints() {
     assert_eq!(read_json(response).await["code"], "FORBIDDEN");
 
     let read_body = serde_json::json!({
-        "last_read_message_id": 10
+        "last_read_seq_in_channel": 10
     })
     .to_string();
     let response = app

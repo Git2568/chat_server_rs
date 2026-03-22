@@ -5,6 +5,11 @@
 //! Comment: Uses repo for DB access; pagination is basic for now.
 
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use common::UserId;
+use protocol::model::MessageView;
+use protocol::server::HistoryChunkEvent;
 
 use crate::infra::snowflake::SnowflakeGenerator;
 use crate::repo::channel_repo::ChannelRepo;
@@ -22,12 +27,25 @@ pub struct MessageService {
 }
 
 #[derive(Clone)]
-pub struct MessageView {
-    pub id: u64,
+pub struct SendMessageResult {
+    pub message: MessageView,
+}
+
+#[derive(Clone)]
+pub struct FetchHistoryResult {
     pub channel_id: u64,
-    pub author_id: u64,
-    pub content: String,
-    pub seq_in_channel: u64,
+    pub messages: Vec<MessageView>,
+    pub has_more: bool,
+}
+
+impl FetchHistoryResult {
+    pub fn into_history_chunk_event(self) -> HistoryChunkEvent {
+        HistoryChunkEvent {
+            channel_id: self.channel_id,
+            messages: self.messages,
+            has_more: self.has_more,
+        }
+    }
 }
 
 impl MessageService {
@@ -53,7 +71,7 @@ impl MessageService {
         channel_id: u64,
         before_seq: Option<u64>,
         limit: usize,
-    ) -> Result<Vec<MessageView>, MessageError> {
+    ) -> Result<FetchHistoryResult, MessageError> {
         let channel = self
             .channel_repo
             .get_channel(channel_id as i64)
@@ -88,14 +106,22 @@ impl MessageService {
             .map(|m| MessageView {
                 id: m.id as u64,
                 channel_id: m.channel_id as u64,
-                author_id: m.author_id as u64,
+                author_id: UserId(m.author_id as u64),
                 content: m.content,
-                seq_in_channel: m.seq_in_channel as u64,
+                seq_in_channel: m.seq_in_channel,
+                client_msg_id: m.client_msg_id,
+                reply_to_message_id: m.reply_to_message_id.map(|v| v as u64),
+                created_at_ms: m.created_at_ms,
             })
             .collect();
 
+        let has_more = messages.len() == limit;
         messages.reverse();
-        Ok(messages)
+        Ok(FetchHistoryResult {
+            channel_id,
+            messages,
+            has_more,
+        })
     }
 
     pub async fn send_message(
@@ -105,7 +131,7 @@ impl MessageService {
         content: &str,
         client_msg_id: Option<&str>,
         reply_to_message_id: Option<u64>,
-    ) -> Result<MessageView, MessageError> {
+    ) -> Result<SendMessageResult, MessageError> {
         if content.trim().is_empty() {
             return Err(MessageError::InvalidContent);
         }
@@ -151,12 +177,17 @@ impl MessageService {
             {
                 tx.commit().await?;
                 if let Some(existing) = self.message_repo.get_by_id(message_id).await? {
-                    return Ok(MessageView {
-                        id: existing.id as u64,
-                        channel_id: existing.channel_id as u64,
-                        author_id: existing.author_id as u64,
-                        content: existing.content,
-                        seq_in_channel: existing.seq_in_channel as u64,
+                    return Ok(SendMessageResult {
+                        message: MessageView {
+                            id: existing.id as u64,
+                            channel_id: existing.channel_id as u64,
+                            author_id: UserId(existing.author_id as u64),
+                            content: existing.content,
+                            seq_in_channel: existing.seq_in_channel,
+                            client_msg_id: existing.client_msg_id,
+                            reply_to_message_id: existing.reply_to_message_id.map(|v| v as u64),
+                            created_at_ms: existing.created_at_ms,
+                        },
                     });
                 }
                 return Err(MessageError::Db(sqlx::Error::RowNotFound));
@@ -189,14 +220,26 @@ impl MessageService {
 
         tx.commit().await?;
 
-        Ok(MessageView {
-            id: message_id as u64,
-            channel_id,
-            author_id: user_id,
-            content: content.to_string(),
-            seq_in_channel: seq as u64,
+        Ok(SendMessageResult {
+            message: MessageView {
+                id: message_id as u64,
+                channel_id,
+                author_id: UserId(user_id),
+                content: content.to_string(),
+                seq_in_channel: seq,
+                client_msg_id: client_msg_id.map(str::to_string),
+                reply_to_message_id,
+                created_at_ms: current_time_ms(),
+            },
         })
     }
+}
+
+fn current_time_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Debug)]

@@ -112,7 +112,7 @@ fn protocol_examples_match_expected_fields() {
     // Client: MarkRead
     assert!(matches!(mark_read.op, ClientOp::MarkRead));
     assert_eq!(mark_read.req_id.as_deref(), Some("req-4"));
-    assert_eq!(mark_read.data.last_read_seq, 10);
+    assert_eq!(mark_read.data.last_read_seq_in_channel, 10);
 
     // Client: Typing
     assert!(matches!(typing_start.op, ClientOp::TypingStart));
@@ -157,7 +157,7 @@ fn protocol_examples_match_expected_fields() {
 
     // Server: ReadUpdated
     assert!(matches!(read_updated.op, ServerOp::ReadUpdated));
-    assert_eq!(read_updated.data.last_read_seq, 10);
+    assert_eq!(read_updated.data.last_read_seq_in_channel, 10);
 
     // Server: PresenceUpdated
     assert!(matches!(presence_updated.op, ServerOp::PresenceUpdated));

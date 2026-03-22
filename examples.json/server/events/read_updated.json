@@ -4,6 +4,6 @@
   "data": {
     "channel_id": 1001,
     "user_id": 42,
-    "last_read_seq": 10
+    "last_read_seq_in_channel": 10
   }
 }
