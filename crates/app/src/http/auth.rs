@@ -57,10 +57,20 @@ pub async fn login(
         .await
     {
         Ok((token, user_id)) => Json(LoginResponse { token, user_id }).into_response(),
-        Err(AuthError::AccountNotActive) => json_error(
+        Err(AuthError::AccountUnverified) => json_error(
             StatusCode::FORBIDDEN,
-            ErrorCode::Forbidden,
-            "account is not active",
+            ErrorCode::AccountUnverified,
+            "account is unverified",
+        ),
+        Err(AuthError::AccountDisabled) => json_error(
+            StatusCode::FORBIDDEN,
+            ErrorCode::AccountDisabled,
+            "account is disabled",
+        ),
+        Err(AuthError::AccountDeleted) => json_error(
+            StatusCode::FORBIDDEN,
+            ErrorCode::AccountDeleted,
+            "account is deleted",
         ),
         Err(AuthError::InvalidCredentials) => json_error(
             StatusCode::UNAUTHORIZED,
@@ -151,9 +161,21 @@ impl FromRequestParts<SharedState> for AuthUser {
             .ensure_user_can_access(claims.sub)
             .await
             .map_err(|err| match err {
-                AuthError::AccountNotActive => {
-                    json_error(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "account is not active")
-                }
+                AuthError::AccountUnverified => json_error(
+                    StatusCode::FORBIDDEN,
+                    ErrorCode::AccountUnverified,
+                    "account is unverified",
+                ),
+                AuthError::AccountDisabled => json_error(
+                    StatusCode::FORBIDDEN,
+                    ErrorCode::AccountDisabled,
+                    "account is disabled",
+                ),
+                AuthError::AccountDeleted => json_error(
+                    StatusCode::FORBIDDEN,
+                    ErrorCode::AccountDeleted,
+                    "account is deleted",
+                ),
                 AuthError::InvalidCredentials => {
                     json_error(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "invalid token")
                 }

@@ -6,8 +6,8 @@ use axum::extract::State;
 use axum::response::Response;
 use common::UserId;
 use protocol::client::{ClientEnvelope, ClientOp, HeartbeatReq, IdentifyReq};
-use protocol::server::{HeartbeatAck, HelloEvent, ReadyEvent};
-use protocol::{ErrorCode, ServerEnvelope, ServerOp};
+use protocol::server::{HeartbeatAck, HelloEvent};
+use protocol::{ErrorCode, ReadyEvent, ServerEnvelope, ServerOp};
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -124,7 +124,11 @@ async fn handle_identify(
 
     if let Err(err) = state.auth_service.ensure_user_can_access(claims.sub).await {
         let (code, message) = match err {
-            AuthError::AccountNotActive => (ErrorCode::Forbidden, "account is not active"),
+            AuthError::AccountUnverified => {
+                (ErrorCode::AccountUnverified, "account is unverified")
+            }
+            AuthError::AccountDisabled => (ErrorCode::AccountDisabled, "account is disabled"),
+            AuthError::AccountDeleted => (ErrorCode::AccountDeleted, "account is deleted"),
             AuthError::InvalidCredentials => (ErrorCode::Unauthorized, "invalid token"),
             AuthError::Jwt(_) | AuthError::Sql(_) | AuthError::UserExists => {
                 (ErrorCode::InternalError, "internal server error")

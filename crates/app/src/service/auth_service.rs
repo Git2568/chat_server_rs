@@ -106,9 +106,9 @@ impl AuthService {
     fn ensure_account_active(&self, db_status: i16) -> Result<(), AuthError> {
         match AccountStatus::from_db_code(db_status) {
             AccountStatus::Active => Ok(()),
-            AccountStatus::Disabled
-            | AccountStatus::Unverified
-            | AccountStatus::Deleted => Err(AuthError::AccountNotActive),
+            AccountStatus::Disabled => Err(AuthError::AccountDisabled),
+            AccountStatus::Unverified => Err(AuthError::AccountUnverified),
+            AccountStatus::Deleted => Err(AuthError::AccountDeleted),
         }
     }
 }
@@ -117,7 +117,9 @@ impl AuthService {
 #[derive(Debug)]
 pub enum AuthError {
     InvalidCredentials,
-    AccountNotActive,
+    AccountUnverified,
+    AccountDisabled,
+    AccountDeleted,
     UserExists,
     // JWT_Err(EncodeError etc.)
     Jwt(jsonwebtoken::errors::Error),

@@ -36,6 +36,7 @@
 - `GET /api/channels/:id/messages?before_seq=&limit=`
 - `POST /api/channels/:id/messages`
 - `POST /api/channels/:id/read`
+- `POST /api/guilds/:id/channels`（计划中，当前未实现）
 
 ### 协议 / protocol 当前状态
 
@@ -84,6 +85,8 @@
 1. `MessageService` 与 `protocol::MessageView` 的最终对齐
 2. WebSocket 主链路打通
 3. 以 `identify / send_message / fetch_history / mark_read` 为核心的端到端闭环
+4. guild 内新增频道能力（当前未实现）
+5. guild 管理员及以上的频道管理权限模型（当前未实现）
 
 ## 短期计划（下一阶段）
 
@@ -115,6 +118,14 @@
 - WS identify / send_message / fetch_history / mark_read 路径测试
 - 协议 JSON 示例继续作为回归基线
 
+### 4. 后续功能（先记计划，不进入当前实现）
+
+- 增加 `POST /api/guilds/:id/channels`，支持在 guild 下创建频道
+- 频道创建先只覆盖文本频道主链路，避免提前扩散到附件/公告流
+- 频道创建权限目标为 guild owner / 管理员及以上，不对普通成员开放
+- 在引入权限模型前，不先落地“任何成员都能建频道”的临时接口
+- 上述能力进入实现时，再同步更新 `chat_common/docs/http.md` 与相关公共枚举/文档
+
 ## 暂不推进的内容
 
 以下内容目前都不要进入主路径：
@@ -124,4 +135,5 @@
 - “查看他人资料”接口
 - 开发者调试开关 / settings 分层
 - 用户状态系统（在线 / 忙碌 / 离开 / 离线 / ban）
+- guild 频道创建与频道管理权限模型（先记计划，暂不进入当前实现）
 - 附件、编辑、删除、分布式 fanout

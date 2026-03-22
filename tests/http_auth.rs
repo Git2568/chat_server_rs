@@ -161,6 +161,8 @@ async fn unverified_account_is_blocked_by_default() {
         .await
         .expect("login request");
     assert_eq!(login.status().as_u16(), 403);
+    let login_body: serde_json::Value = login.json().await.expect("login body");
+    assert_eq!(login_body["code"], "ACCOUNT_UNVERIFIED");
 
     let me = client
         .get(format!("{}/api/me", base))
@@ -169,6 +171,8 @@ async fn unverified_account_is_blocked_by_default() {
         .await
         .expect("me request");
     assert_eq!(me.status().as_u16(), 403);
+    let me_body: serde_json::Value = me.json().await.expect("me body");
+    assert_eq!(me_body["code"], "ACCOUNT_UNVERIFIED");
 
     server.abort();
 }
@@ -225,7 +229,7 @@ async fn disabled_account_cannot_login_or_use_existing_token() {
         .expect("login request");
     assert_eq!(login.status().as_u16(), 403);
     let login_body: serde_json::Value = login.json().await.expect("login body");
-    assert_eq!(login_body["code"], "FORBIDDEN");
+    assert_eq!(login_body["code"], "ACCOUNT_DISABLED");
 
     let me = client
         .get(format!("{}/api/me", base))
@@ -235,7 +239,7 @@ async fn disabled_account_cannot_login_or_use_existing_token() {
         .expect("me request");
     assert_eq!(me.status().as_u16(), 403);
     let me_body: serde_json::Value = me.json().await.expect("me body");
-    assert_eq!(me_body["code"], "FORBIDDEN");
+    assert_eq!(me_body["code"], "ACCOUNT_DISABLED");
 
     server.abort();
 }
