@@ -22,7 +22,6 @@ async fn http_member_can_leave_guild_and_loses_visibility() {
 
     seed_user(&pool, 100, "owner").await;
     let (token, member_user_id) = register_user(&app, "member_leave").await;
-    support::activate_user(&pool, member_user_id).await;
     seed_guild_with_member_and_channel(&pool, 1, 100, member_user_id).await;
 
     let response = app
@@ -88,7 +87,6 @@ async fn http_member_after_leaving_guild_cannot_access_guild_channel_messages() 
 
     seed_user(&pool, 100, "owner").await;
     let (token, member_user_id) = register_user(&app, "member_message_forbidden").await;
-    support::activate_user(&pool, member_user_id).await;
     seed_guild_with_member_and_channel(&pool, 1, 100, member_user_id).await;
 
     let response = app
@@ -162,7 +160,6 @@ async fn http_guild_owner_cannot_leave_guild() {
     let app = app::build_app(state);
 
     let (token, owner_user_id) = register_user(&app, "owner_cannot_leave").await;
-    support::activate_user(&pool, owner_user_id).await;
     seed_guild_with_member_and_channel(&pool, 1, owner_user_id, owner_user_id).await;
 
     let response = app
@@ -190,7 +187,6 @@ async fn http_non_member_cannot_leave_guild() {
     seed_user(&pool, 100, "owner").await;
     seed_guild_with_member_and_channel(&pool, 1, 100, 100).await;
     let (token, outsider_user_id) = register_user(&app, "outsider_leave").await;
-    support::activate_user(&pool, outsider_user_id).await;
     assert!(outsider_user_id > 0);
 
     let response = app

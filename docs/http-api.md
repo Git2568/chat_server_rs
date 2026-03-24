@@ -76,9 +76,7 @@ Notes:
 
 - Current implementation does not expose detailed per-field validation errors for register.
 - On success, registration also returns a JWT.
-- New accounts are created with `account_status = 3` (`unverified`) by default.
-- Because only `account_status = 1` (`active`) may access protected endpoints,
-  a newly registered account is blocked until activated by later account-verification logic.
+- New accounts are created with `account_status = 1` (`active`) by default.
 
 `POST /api/login`
 
@@ -338,6 +336,92 @@ Errors:
   }
 ]
 ```
+
+`POST /api/guilds/:id/channels`
+
+- Auth required: yes
+- Body:
+  - `name` (string, required)
+  - `channel_type` (number, required)
+- Success:
+  - `201 Created`
+
+```json
+{
+  "id": 11,
+  "guild_id": 1,
+  "channel_type": 1,
+  "name": "general"
+}
+```
+
+Validation and permission:
+
+- `name` is trimmed before validation
+- `name` length must be `1..100`
+- current implementation only accepts `GuildText(1)` and `Announcement(4)`
+- current implementation only allows the guild owner to create guild channels
+
+Errors:
+
+- `400 INVALID_PARAMS` (`invalid channel name` / `invalid channel type for this endpoint`)
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND` (`guild not found`, current implementation reuses this code)
+- `500 INTERNAL_ERROR`
+
+`POST /api/channels`
+
+- Auth required: yes
+- Body:
+  - `name` (string, required)
+  - `channel_type` (number, required)
+  - `member_user_ids` (number array, required)
+- Success:
+  - `201 Created`
+
+```json
+{
+  "id": 20,
+  "guild_id": null,
+  "channel_type": 2,
+  "name": "alice-bob"
+}
+```
+
+Validation and behavior:
+
+- `name` is trimmed before validation
+- `name` length must be `1..100`
+- current implementation only accepts `Dm(2)` and `GroupDm(3)`
+- requester is always added to the final member set automatically
+- `Dm(2)` requires exactly 2 distinct members after auto-including the requester
+- `GroupDm(3)` requires at least 3 distinct members after auto-including the requester
+- all member users must exist
+- channel row and `channel_members` rows are inserted in one transaction
+
+Errors:
+
+- `400 INVALID_PARAMS` (`invalid channel name` / `invalid channel type for this endpoint` / `invalid member count for this channel type`)
+- `404 USER_NOT_FOUND`
+- `500 INTERNAL_ERROR`
+
+`DELETE /api/channels/:id`
+
+- Auth required: yes
+- Success:
+  - `204 No Content`
+
+Permission and behavior:
+
+- Guild channel: only the guild owner can delete the channel
+- Independent channel: any current channel member can delete the channel
+- deletion relies on database cascades to remove dependent rows
+
+Errors:
+
+- `403 FORBIDDEN`
+- `404 CHANNEL_NOT_FOUND`
+- `500 INTERNAL_ERROR`
 
 `GET /api/channels/:id`
 

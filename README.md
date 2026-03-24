@@ -85,7 +85,7 @@ create schemas.
 **Notes**
 - `client_msg_id` is required for message send idempotency.
 - Read cursor uses `last_read_message_id`.
-- New accounts default to `account_status = 3` (`unverified`).
-- Only `account_status = 1` (`active`) may use protected endpoints.
+- New accounts default to `account_status = 1` (`active`).
+- Protected endpoints require `account_status = 1` (`active`).
 - Presence is reserved for Redis-backed storage, but Redis is not connected in the current MVP.
 - Current `presence_status` is a placeholder and resolves to `0` (`unknown`).

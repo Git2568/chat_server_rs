@@ -119,6 +119,19 @@ pub struct ChannelQuery {
 }
 
 #[derive(Deserialize)]
+pub struct CreateChannelRequest {
+    pub name: String,
+    pub channel_type: ChannelType,
+}
+
+#[derive(Deserialize)]
+pub struct CreateIndependentChannelRequest {
+    pub name: String,
+    pub channel_type: ChannelType,
+    pub member_user_ids: Vec<u64>,
+}
+
+#[derive(Deserialize)]
 pub struct JoinChannelRequest {
     pub user_id: u64,
 }
@@ -176,6 +189,36 @@ pub async fn list_guild_channels(
     }
 }
 
+pub async fn create_guild_channel(
+    State(state): State<SharedState>,
+    Path(guild_id): Path<u64>,
+    auth: AuthUser,
+    Json(payload): Json<CreateChannelRequest>,
+) -> Response {
+    match state
+        .channel_service
+        .create_guild_channel(
+            auth.user_id as u64,
+            guild_id,
+            payload.channel_type,
+            &payload.name,
+        )
+        .await
+    {
+        Ok(channel) => (
+            StatusCode::CREATED,
+            Json(ChannelSummary {
+                id: channel.id,
+                guild_id: channel.guild_id,
+                channel_type: channel.channel_type,
+                name: channel.name,
+            }),
+        )
+            .into_response(),
+        Err(err) => map_channel_error(err),
+    }
+}
+
 // TODO: 目前只能列出自己加入的频道，后续可以加管理员权限列出其他人的频道
 pub async fn list_channels(State(state): State<SharedState>, auth: AuthUser) -> Response {
     match state
@@ -199,6 +242,35 @@ pub async fn list_channels(State(state): State<SharedState>, auth: AuthUser) -> 
     }
 }
 
+pub async fn create_independent_channel(
+    State(state): State<SharedState>,
+    auth: AuthUser,
+    Json(payload): Json<CreateIndependentChannelRequest>,
+) -> Response {
+    match state
+        .channel_service
+        .create_independent_channel(
+            auth.user_id as u64,
+            payload.channel_type,
+            &payload.name,
+            payload.member_user_ids,
+        )
+        .await
+    {
+        Ok(channel) => (
+            StatusCode::CREATED,
+            Json(ChannelSummary {
+                id: channel.id,
+                guild_id: channel.guild_id,
+                channel_type: channel.channel_type,
+                name: channel.name,
+            }),
+        )
+            .into_response(),
+        Err(err) => map_channel_error(err),
+    }
+}
+
 // TODO: 频道详情接口可以返回更多信息，比如成员列表、权限等，目前先简单返回频道基本信息
 pub async fn get_channel(
     State(state): State<SharedState>,
@@ -217,6 +289,21 @@ pub async fn get_channel(
             name: channel.name,
         })
         .into_response(),
+        Err(err) => map_channel_error(err),
+    }
+}
+
+pub async fn delete_channel(
+    State(state): State<SharedState>,
+    Path(channel_id): Path<u64>,
+    auth: AuthUser,
+) -> Response {
+    match state
+        .channel_service
+        .delete_channel(auth.user_id as u64, channel_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => map_channel_error(err),
     }
 }
@@ -284,6 +371,11 @@ fn map_channel_error(err: ChannelError) -> Response {
             ErrorCode::ChannelNotFound,
             "channel not found",
         ),
+        ChannelError::UserNotFound => json_error(
+            StatusCode::NOT_FOUND,
+            ErrorCode::UserNotFound,
+            "user not found",
+        ),
         ChannelError::Forbidden => json_error(
             StatusCode::FORBIDDEN,
             ErrorCode::Forbidden,
@@ -299,10 +391,25 @@ fn map_channel_error(err: ChannelError) -> Response {
             ErrorCode::InvalidParams,
             "guild channel membership is managed by guild membership",
         ),
+        ChannelError::InvalidName => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "invalid channel name",
+        ),
         ChannelError::InvalidChannelType => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             ErrorCode::InternalError,
             "invalid channel type",
+        ),
+        ChannelError::InvalidChannelTypeForEndpoint => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "invalid channel type for this endpoint",
+        ),
+        ChannelError::InvalidMemberCount => json_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidParams,
+            "invalid member count for this channel type",
         ),
         ChannelError::Db(err) => map_db_error(err),
     }

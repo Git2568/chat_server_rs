@@ -63,9 +63,6 @@ async fn register_and_login() {
     let register_body: serde_json::Value =
         serde_json::from_str(&register_text).expect("register json");
     assert!(register_body["token"].as_str().unwrap_or("").len() > 10);
-    let user_id = register_body["user_id"].as_i64().unwrap_or(0);
-    force_user_status(&_pool, user_id, 1).await;
-
     let login = client
         .post(format!("{}/api/login", base))
         .json(&json!({
@@ -114,7 +111,7 @@ async fn register_and_login() {
 }
 
 #[tokio::test]
-async fn unverified_account_is_blocked_by_default() {
+async fn newly_registered_account_can_login_and_access_me() {
     let _lock = support::test_lock();
     let _pool = setup_env_and_db().await;
 
@@ -140,9 +137,9 @@ async fn unverified_account_is_blocked_by_default() {
     let register = client
         .post(format!("{}/api/register", base))
         .json(&json!({
-            "username": "unverified_user",
+            "username": "fresh_user",
             "password": "pw123456",
-            "display_name": "Unverified User"
+            "display_name": "Fresh User"
         }))
         .send()
         .await
@@ -154,15 +151,13 @@ async fn unverified_account_is_blocked_by_default() {
     let login = client
         .post(format!("{}/api/login", base))
         .json(&json!({
-            "username": "unverified_user",
+            "username": "fresh_user",
             "password": "pw123456"
         }))
         .send()
         .await
         .expect("login request");
-    assert_eq!(login.status().as_u16(), 403);
-    let login_body: serde_json::Value = login.json().await.expect("login body");
-    assert_eq!(login_body["code"], "ACCOUNT_UNVERIFIED");
+    assert_eq!(login.status().as_u16(), 200);
 
     let me = client
         .get(format!("{}/api/me", base))
@@ -170,9 +165,10 @@ async fn unverified_account_is_blocked_by_default() {
         .send()
         .await
         .expect("me request");
-    assert_eq!(me.status().as_u16(), 403);
+    assert_eq!(me.status().as_u16(), 200);
     let me_body: serde_json::Value = me.json().await.expect("me body");
-    assert_eq!(me_body["code"], "ACCOUNT_UNVERIFIED");
+    assert_eq!(me_body["username"], "fresh_user");
+    assert_eq!(me_body["display_name"], "Fresh User");
 
     server.abort();
 }

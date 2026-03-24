@@ -57,7 +57,6 @@ async fn http_regression_smoke() {
     let user_id = register["user_id"].as_i64().unwrap_or(0);
     assert!(token.len() > 10);
     assert!(user_id > 0);
-    support::activate_user(&pool, user_id).await;
 
     seed_guild_and_channel(&pool, user_id).await;
 

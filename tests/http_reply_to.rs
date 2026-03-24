@@ -23,7 +23,6 @@ async fn http_reply_to_other_channel_rejected() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice").await;
-    support::activate_user(&pool, user_id).await;
     seed_guild_and_channels(&pool, user_id).await;
     seed_message(&pool, 2, user_id, 2001, 1, "other").await;
 

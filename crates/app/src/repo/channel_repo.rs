@@ -83,4 +83,83 @@ impl ChannelRepo {
 
         Ok(records)
     }
+
+    pub async fn create_guild_channel(
+        &self,
+        channel_id: i64,
+        guild_id: i64,
+        created_by: i64,
+        channel_type: i16,
+        name: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            INSERT INTO channels (id, guild_id, name, channel_type, created_by, created_at)
+            VALUES ($1, $2, $3, $4, $5, NOW())
+            "#,
+        )
+        .bind(channel_id)
+        .bind(guild_id)
+        .bind(name)
+        .bind(channel_type)
+        .bind(created_by)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn create_independent_channel(
+        &self,
+        channel_id: i64,
+        created_by: i64,
+        channel_type: i16,
+        name: &str,
+        member_user_ids: &[i64],
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO channels (id, guild_id, name, channel_type, created_by, created_at)
+            VALUES ($1, NULL, $2, $3, $4, NOW())
+            "#,
+        )
+        .bind(channel_id)
+        .bind(name)
+        .bind(channel_type)
+        .bind(created_by)
+        .execute(&mut *tx)
+        .await?;
+
+        for &user_id in member_user_ids {
+            sqlx::query(
+                r#"
+                INSERT INTO channel_members (channel_id, user_id, joined_at)
+                VALUES ($1, $2, NOW())
+                "#,
+            )
+            .bind(channel_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn delete_channel(&self, channel_id: i64) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query!(
+            r#"
+            DELETE FROM channels
+            WHERE id = $1
+            "#,
+            channel_id
+        )
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
 }

@@ -16,7 +16,6 @@ async fn http_me_returns_account_and_presence_status_fields() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "me_status_fields").await;
-    support::activate_user(&_pool, user_id).await;
 
     let response = app
         .clone()
@@ -45,8 +44,7 @@ async fn http_patch_me_returns_account_and_presence_status_fields() {
     let state = app::default_state();
     let app = app::build_app(state);
 
-    let (token, user_id) = register_user(&app, "patch_me_status_fields").await;
-    support::activate_user(&_pool, user_id).await;
+    let (token, _user_id) = register_user(&app, "patch_me_status_fields").await;
 
     let body = serde_json::json!({
         "display_name": "Updated Name",

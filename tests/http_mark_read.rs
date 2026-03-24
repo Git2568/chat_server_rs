@@ -22,7 +22,6 @@ async fn http_mark_read_monotonic() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice").await;
-    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     let body = serde_json::json!({ "last_read_seq_in_channel": 100 }).to_string();

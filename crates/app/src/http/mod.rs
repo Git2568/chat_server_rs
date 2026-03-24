@@ -35,10 +35,16 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/guilds/:id/leave", post(channel::leave_guild))
         .route(
             "/api/guilds/:id/channels",
-            get(channel::list_guild_channels),
+            get(channel::list_guild_channels).post(channel::create_guild_channel),
         )
-        .route("/api/channels", get(channel::list_channels))
-        .route("/api/channels/:id", get(channel::get_channel))
+        .route(
+            "/api/channels",
+            get(channel::list_channels).post(channel::create_independent_channel),
+        )
+        .route(
+            "/api/channels/:id",
+            get(channel::get_channel).delete(channel::delete_channel),
+        )
         .route("/api/channels/:id/read", post(channel::mark_read))
         .route("/api/channels/:id/members", post(channel::join_channel))
         .route(

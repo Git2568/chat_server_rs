@@ -56,8 +56,14 @@ impl AppState {
             db,
             id_gen: id_gen.clone(),
             auth_service: AuthService::new(user_repo.clone(), id_gen.clone()),
-            guild_service: GuildService::new(guild_repo, id_gen.clone()),
-            channel_service: ChannelService::new(channel_repo.clone(), member_repo.clone()),
+            guild_service: GuildService::new(guild_repo.clone(), id_gen.clone()),
+            channel_service: ChannelService::new(
+                channel_repo.clone(),
+                member_repo.clone(),
+                guild_repo,
+                user_repo.clone(),
+                id_gen.clone(),
+            ),
             message_service: MessageService::new(
                 message_repo,
                 channel_repo.clone(),

@@ -21,7 +21,6 @@ async fn http_message_end_to_end_send_then_fetch_history() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_roundtrip").await;
-    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     let send_body = serde_json::json!({
@@ -72,7 +71,6 @@ async fn http_fetch_history_before_seq_and_limit_semantics() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_history").await;
-    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
     seed_message(&pool, 1, user_id, 1001, 1, "m1").await;
     seed_message(&pool, 1, user_id, 1002, 2, "m2").await;
@@ -107,7 +105,6 @@ async fn http_fetch_history_uses_default_limit_and_caps_max_limit() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "alice_limit").await;
-    support::activate_user(&pool, user_id).await;
     seed_guild_and_channel(&pool, user_id).await;
 
     for seq in 1..=120_i64 {
@@ -168,7 +165,6 @@ async fn http_message_related_endpoints_forbid_non_member() {
     seed_guild_and_channel(&pool, 100).await;
 
     let (token, outsider_id) = register_user(&app, "outsider").await;
-    support::activate_user(&pool, outsider_id).await;
     assert!(outsider_id > 0);
 
     let response = app
@@ -230,7 +226,6 @@ async fn http_private_channel_member_can_send_fetch_and_mark_read() {
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "dm_member").await;
-    support::activate_user(&pool, user_id).await;
     seed_private_channel_with_member(&pool, 10, user_id).await;
 
     let send_body = serde_json::json!({
@@ -316,7 +311,6 @@ async fn http_private_channel_forbids_non_member_for_message_endpoints() {
     seed_private_channel_with_member(&pool, 10, 200).await;
 
     let (token, outsider_id) = register_user(&app, "dm_outsider").await;
-    support::activate_user(&pool, outsider_id).await;
     assert!(outsider_id > 0);
 
     let response = app
@@ -378,7 +372,6 @@ async fn http_private_channel_reply_to_same_channel_succeeds_and_cross_channel_f
     let app = app::build_app(state);
 
     let (token, user_id) = register_user(&app, "dm_reply").await;
-    support::activate_user(&pool, user_id).await;
     seed_private_channel_with_member(&pool, 10, user_id).await;
     seed_private_channel_with_member(&pool, 11, user_id).await;
     seed_message(&pool, 10, user_id, 8001, 1, "parent").await;

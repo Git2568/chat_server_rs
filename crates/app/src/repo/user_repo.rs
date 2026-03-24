@@ -64,7 +64,7 @@ impl UserRepo {
         sqlx::query!(
             r#"
             INSERT INTO users (id, username, display_name, password_hash, status)
-            VALUES ($1, $2, $3, $4, 3)
+            VALUES ($1, $2, $3, $4, 1)
             "#,
             id,
             username,
@@ -92,6 +92,28 @@ impl UserRepo {
         .await?;
 
         Ok(record)
+    }
+
+    pub async fn list_existing_user_ids(
+        &self,
+        user_ids: &[i64],
+    ) -> Result<Vec<i64>, sqlx::Error> {
+        if user_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let records = sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT id
+            FROM users
+            WHERE id = ANY($1)
+            "#,
+        )
+        .bind(user_ids)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records)
     }
 
     pub async fn update_profile(
