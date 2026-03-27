@@ -4,7 +4,7 @@
 //! Summary: HTTP routing layer.
 //! Comment: Keep handlers thin; delegate to services.
 
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::Router;
 
 // SharedState 是一个类型别名,它表示一个线程安全的共享应用状态,使用 Arc 包装 AppState 结构体
@@ -30,6 +30,35 @@ pub fn router(state: SharedState) -> Router {
         .route(
             "/api/guilds",
             get(channel::list_guilds).post(channel::create_guild),
+        )
+        .route("/api/discover/guilds/featured", get(channel::list_featured_guilds))
+        .route("/api/discover/guilds/trending", get(channel::list_trending_guilds))
+        .route("/api/discover/guilds/by-tag", get(channel::list_guilds_by_tag))
+        .route("/api/discover/guilds/by-category", get(channel::list_guilds_by_category))
+        .route("/api/discover/categories", get(channel::list_discover_categories))
+        .route("/api/discover/guilds/search", get(channel::search_guilds))
+        .route("/api/discover/guilds/:id", get(channel::get_discover_guild_detail))
+        .route("/api/guilds/:id/join", post(channel::join_guild))
+        .route("/api/guilds/:id/profile", patch(channel::update_guild_profile))
+        .route(
+            "/api/guilds/:id/categories",
+            get(channel::list_guild_categories)
+                .post(channel::create_guild_category)
+                .delete(channel::delete_guild_category),
+        )
+        .route(
+            "/api/guilds/:id/tags",
+            get(channel::list_guild_tags)
+                .post(channel::create_guild_tag)
+                .patch(channel::update_guild_tag)
+                .delete(channel::delete_guild_tag),
+        )
+        .route(
+            "/api/guilds/:id/hot-topics",
+            get(channel::list_guild_hot_topics)
+                .post(channel::create_guild_hot_topic)
+                .patch(channel::update_guild_hot_topic)
+                .delete(channel::delete_guild_hot_topic),
         )
         .route("/api/guilds/:id", delete(channel::delete_guild))
         .route("/api/guilds/:id/leave", post(channel::leave_guild))

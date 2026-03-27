@@ -60,20 +60,21 @@ impl AppState {
             channel_service: ChannelService::new(
                 channel_repo.clone(),
                 member_repo.clone(),
-                guild_repo,
+                guild_repo.clone(),
                 user_repo.clone(),
                 id_gen.clone(),
             ),
             message_service: MessageService::new(
                 message_repo,
                 channel_repo.clone(),
+                guild_repo.clone(),
                 member_repo.clone(),
                 channel_seq_repo,
                 id_gen.clone(),
             ),
             presence_service: presence_service.clone(),
             read_service: ReadService::new(read_state_repo, channel_repo, member_repo.clone()),
-            user_service: UserService::new(user_repo, presence_service),
+            user_service: UserService::new(user_repo, guild_repo.clone(), presence_service),
         }
     }
 }

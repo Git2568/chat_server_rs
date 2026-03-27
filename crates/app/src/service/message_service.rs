@@ -14,6 +14,7 @@ use protocol::server::HistoryChunkEvent;
 use crate::infra::snowflake::SnowflakeGenerator;
 use crate::repo::channel_repo::ChannelRepo;
 use crate::repo::channel_sequence_repo::ChannelSequenceRepo;
+use crate::repo::guild_repo::GuildRepo;
 use crate::repo::member_repo::MemberRepo;
 use crate::repo::message_repo::{MessageInsert, MessageRepo};
 
@@ -21,6 +22,7 @@ use crate::repo::message_repo::{MessageInsert, MessageRepo};
 pub struct MessageService {
     message_repo: MessageRepo,
     channel_repo: ChannelRepo,
+    guild_repo: GuildRepo,
     member_repo: MemberRepo,
     seq_repo: ChannelSequenceRepo,
     id_gen: Arc<SnowflakeGenerator>,
@@ -52,6 +54,7 @@ impl MessageService {
     pub fn new(
         message_repo: MessageRepo,
         channel_repo: ChannelRepo,
+        guild_repo: GuildRepo,
         member_repo: MemberRepo,
         seq_repo: ChannelSequenceRepo,
         id_gen: Arc<SnowflakeGenerator>,
@@ -59,6 +62,7 @@ impl MessageService {
         Self {
             message_repo,
             channel_repo,
+            guild_repo,
             member_repo,
             seq_repo,
             id_gen,
@@ -219,6 +223,11 @@ impl MessageService {
         }
 
         tx.commit().await?;
+
+        if let Some(guild_id) = channel.guild_id {
+            self.guild_repo.touch_guild_activity(guild_id).await?;
+            self.guild_repo.bump_interaction_heat(guild_id, 1).await?;
+        }
 
         Ok(SendMessageResult {
             message: MessageView {

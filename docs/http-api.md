@@ -212,6 +212,132 @@ Errors:
 ]
 ```
 
+`GET /api/discover/guilds/search?q=<keyword>&limit=<u32>&cursor=<cursor>`
+
+- Auth required: yes
+- Meaning:
+  - searches discoverable guilds by fuzzy keyword
+  - current search fields include guild name, guild tag, hot topics text, guild id, founder name
+- Query:
+  - `q` (string, required)
+  - `limit` (number, optional, default `20`, max `50`)
+- Success:
+  - `200 OK`
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "Rustaceans",
+      "founder_name": "Rust Founder",
+      "tags": ["rust", "systems"],
+      "hot_topics": ["tokio", "axum"],
+      "matched_fields": ["name", "tag"],
+      "score": 130
+    }
+  ],
+  "next_cursor": "130:1"
+}
+```
+
+Search behavior:
+
+- empty or whitespace-only `q` returns an empty array
+- exact guild id match has the highest priority
+- then guild name prefix and fuzzy matches
+- then tag / founder name / hot topics matches
+- current implementation searches all guilds
+- pagination uses an opaque `score:id` cursor returned as `next_cursor`
+
+`GET /api/guilds/:id/tags`
+
+- Auth required: yes
+- Success:
+  - `200 OK`
+
+```json
+{ "items": ["rust", "systems"] }
+```
+
+`POST /api/guilds/:id/tags`
+
+- Auth required: yes
+- Body:
+  - `tag` (string, required)
+- Success:
+  - `201 Created`
+
+`PATCH /api/guilds/:id/tags`
+
+- Auth required: yes
+- Body:
+  - `old_tag` (string, required)
+  - `new_tag` (string, required)
+- Success:
+  - `204 No Content`
+
+`DELETE /api/guilds/:id/tags`
+
+- Auth required: yes
+- Body:
+  - `tag` (string, required)
+- Success:
+  - `204 No Content`
+
+Tag behavior:
+
+- current implementation allows guild owner or super admin to modify tags
+- read is available to any authenticated user
+- tag is trimmed before validation
+- tag length must be `1..64`
+
+`GET /api/guilds/:id/hot-topics`
+
+- Auth required: yes
+- Success:
+  - `200 OK`
+
+```json
+{ "items": ["tokio", "axum"] }
+```
+
+`POST /api/guilds/:id/hot-topics`
+
+- Auth required: yes
+- Body:
+  - `topic` (string, required)
+- Success:
+  - `201 Created`
+
+`PATCH /api/guilds/:id/hot-topics`
+
+- Auth required: yes
+- Body:
+  - `old_topic` (string, required)
+  - `new_topic` (string, required)
+- Success:
+  - `204 No Content`
+
+`DELETE /api/guilds/:id/hot-topics`
+
+- Auth required: yes
+- Body:
+  - `topic` (string, required)
+- Success:
+  - `204 No Content`
+
+Hot topics behavior:
+
+- current implementation allows guild owner or super admin to modify hot topics
+- read is available to any authenticated user
+- topic is trimmed before validation
+- topic length must be `1..100`
+
+Errors:
+
+- `500 INTERNAL_ERROR`
+
 `POST /api/guilds`
 
 - Auth required: yes

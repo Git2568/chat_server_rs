@@ -204,6 +204,96 @@ async fn http_non_member_cannot_leave_guild() {
     assert_eq!(payload["code"], "CHANNEL_MEMBER_NOT_FOUND");
 }
 
+#[tokio::test]
+async fn http_user_can_join_guild_and_gain_visibility() {
+    let _lock = support::test_lock();
+    let pool = setup_env_and_db().await;
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    seed_user(&pool, 100, "owner").await;
+    seed_guild_with_member_and_channel(&pool, 1, 100, 100).await;
+    let (token, user_id) = register_user(&app, "join_member").await;
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/guilds/1/join")
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("join guild response");
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let membership = sqlx::query_scalar!(
+        r#"
+        SELECT 1 as "one!"
+        FROM guild_members
+        WHERE guild_id = 1 AND user_id = $1
+        "#,
+        user_id
+    )
+    .fetch_optional(&pool)
+    .await
+    .expect("fetch joined membership");
+    assert!(membership.is_some());
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/api/guilds")
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("list guilds after join");
+    assert_eq!(response.status(), StatusCode::OK);
+    let guilds = read_json(response).await;
+    let guild_arr = guilds.as_array().expect("guilds array");
+    assert_eq!(guild_arr.len(), 1);
+    assert_eq!(guild_arr[0]["id"], 1);
+}
+
+#[tokio::test]
+async fn http_join_guild_is_idempotent_for_existing_member() {
+    let _lock = support::test_lock();
+    let pool = setup_env_and_db().await;
+    let state = app::default_state();
+    let app = app::build_app(state);
+
+    seed_user(&pool, 100, "owner").await;
+    let (token, user_id) = register_user(&app, "join_existing").await;
+    seed_guild_with_member_and_channel(&pool, 1, 100, user_id).await;
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/guilds/1/join")
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("join existing member response");
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let count = sqlx::query_scalar!(
+        r#"
+        SELECT COUNT(*) as "count!"
+        FROM guild_members
+        WHERE guild_id = 1 AND user_id = $1
+        "#,
+        user_id
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count guild membership");
+    assert_eq!(count, 1);
+}
+
 async fn register_user(app: &axum::Router, username: &str) -> (String, i64) {
     let body = serde_json::json!({
         "username": username,

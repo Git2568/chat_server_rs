@@ -5,12 +5,14 @@
 //! Comment: Validate user input here; keep repo focused on parameterized SQL.
 
 use crate::domain::user::AccountStatus;
+use crate::repo::guild_repo::GuildRepo;
 use crate::repo::user_repo::{UserProfileRecord, UserRepo};
 use crate::service::presence_service::PresenceService;
 
 #[derive(Clone)]
 pub struct UserService {
     user_repo: UserRepo,
+    guild_repo: GuildRepo,
     presence_service: PresenceService,
 }
 
@@ -40,9 +42,10 @@ impl From<sqlx::Error> for UserError {
 }
 
 impl UserService {
-    pub fn new(user_repo: UserRepo, presence_service: PresenceService) -> Self {
+    pub fn new(user_repo: UserRepo, guild_repo: GuildRepo, presence_service: PresenceService) -> Self {
         Self {
             user_repo,
+            guild_repo,
             presence_service,
         }
     }
@@ -85,6 +88,12 @@ impl UserService {
             )
             .await?
             .ok_or(UserError::UserNotFound)?;
+
+        if display_name.is_some() {
+            self.guild_repo
+                .refresh_search_docs_for_owner(user_id as i64)
+                .await?;
+        }
 
         Ok(self.map_profile(user))
     }
